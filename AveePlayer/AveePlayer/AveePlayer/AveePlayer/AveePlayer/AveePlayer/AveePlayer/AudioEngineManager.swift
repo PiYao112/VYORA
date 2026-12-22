@@ -27,8 +27,7 @@ final class AudioEngineManager: ObservableObject {
         60, 250, 1000, 4000, 12000
     ]
 
-    private var eqGains: [Float] =
-        [0, 0, 0, 0, 0]
+    private var eqGains: [Float] = [0, 0, 0, 0, 0]
 
     // MARK: - 音频引擎
 
@@ -37,7 +36,6 @@ final class AudioEngineManager: ObservableObject {
     private let eqNode = AVAudioUnitEQ(numberOfBands: 5)
 
     private var audioFile: AVAudioFile?
-
     private var isScheduled = false
 
     private var playbackStartDate: Date?
@@ -65,6 +63,7 @@ final class AudioEngineManager: ObservableObject {
         )
 
         configureEqualizer()
+        configureAudioSession()
 
         engine.mainMixerNode.installTap(
             onBus: 0,
@@ -72,9 +71,7 @@ final class AudioEngineManager: ObservableObject {
             format: nil
         ) { [weak self] buffer, _ in
 
-            guard
-                let channelData = buffer.floatChannelData
-            else {
+            guard let channelData = buffer.floatChannelData else {
                 return
             }
 
@@ -85,16 +82,14 @@ final class AudioEngineManager: ObservableObject {
                 return
             }
 
-            let barCount = 32
-
             var bars: [CGFloat] = []
 
-            for index in 0..<barCount {
+            for index in 0..<32 {
 
-                let start = index * frameCount / barCount
+                let start = index * frameCount / 32
                 let end = max(
                     start + 1,
-                    (index + 1) * frameCount / barCount
+                    (index + 1) * frameCount / 32
                 )
 
                 var energy: Double = 0
@@ -130,7 +125,7 @@ final class AudioEngineManager: ObservableObject {
             }
         }
 
-        configureAudioSession()
+        playerNode.volume = volume
 
         try? engine.start()
 
@@ -148,7 +143,6 @@ final class AudioEngineManager: ObservableObject {
         let session = AVAudioSession.sharedInstance()
 
         do {
-
             try session.setCategory(
                 .playback,
                 mode: .default,
@@ -158,10 +152,7 @@ final class AudioEngineManager: ObservableObject {
             try session.setActive(true)
 
         } catch {
-
-            print(
-                "Audio Session Error: \(error.localizedDescription)"
-            )
+            print("Audio Session Error: \(error.localizedDescription)")
         }
     }
 
@@ -170,169 +161,222 @@ final class AudioEngineManager: ObservableObject {
     private func ensureEngineRunning() throws {
 
         if !engine.isRunning {
-
             try engine.start()
         }
+    }
+
+    // MARK: - 等待云盘下载
+
+    private func waitForICloudDownload(_ url: URL) async throws {
+
+        let keys: Set<URLResourceKey> = [
+            .isUbiquitousItemKey,
+            .ubiquitousItemDownloadingStatusKey
+        ]
+
+        let values = try url.resourceValues(forKeys: keys)
+
+        guard values.isUbiquitousItem == true else {
+            return
+        }
+
+        try FileManager.default.startDownloadingUbiquitousItem(
+            at: url
+        )
+
+        for _ in 0..<120 {
+
+            try Task.checkCancellation()
+
+            let currentValues = try url.resourceValues(
+                forKeys: keys
+            )
+
+            if currentValues.ubiquitousItemDownloadingStatus == .current {
+                return
+            }
+
+            try await Task.sleep(
+                nanoseconds: 500_000_000
+            )
+        }
+
+        throw NSError(
+            domain: "AveePlayer",
+            code: 1004,
+            userInfo: [
+                NSLocalizedDescriptionKey:
+                    "云盘音乐下载超时，请先在文件 App 中下载音乐后重试"
+            ]
+        )
     }
 
     // MARK: - 音乐导入
 
     func importAudio(_ url: URL) async throws {
 
-        let hasAccess =
-            url.startAccessingSecurityScopedResource()
+        let fileManager = FileManager.default
+
+        let hasAccess = url.startAccessingSecurityScopedResource()
 
         defer {
-
             if hasAccess {
                 url.stopAccessingSecurityScopedResource()
             }
         }
 
-        let fileManager = FileManager.default
+        // 等待云盘文件下载
+        try await waitForICloudDownload(url)
 
-        let documentsURL =
-            fileManager.urls(
-                for: .documentDirectory,
-                in: .userDomainMask
-            )[0]
+        // 创建应用音乐目录
+        let documentsURL = fileManager.urls(
+            for: .documentDirectory,
+            in: .userDomainMask
+        )[0]
 
         let musicFolder = documentsURL.appendingPathComponent(
             "ImportedMusic",
             isDirectory: true
         )
 
-        if !fileManager.fileExists(
-            atPath: musicFolder.path
-        ) {
+        try fileManager.createDirectory(
+            at: musicFolder,
+            withIntermediateDirectories: true
+        )
 
-            try fileManager.createDirectory(
-                at: musicFolder,
-                withIntermediateDirectories: true
-            )
+        // 创建临时文件
+        let ext = url.pathExtension.isEmpty
+            ? "audio"
+            : url.pathExtension
+
+        let temporaryURL = fileManager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(ext)
+
+        defer {
+            try? fileManager.removeItem(at: temporaryURL)
+        }
+
+        // 协调读取云盘文件
+        let coordinator = NSFileCoordinator()
+
+        var coordinationError: NSError?
+        var copyError: Error?
+
+        coordinator.coordinate(
+            readingItemAt: url,
+            options: [],
+            error: &coordinationError
+        ) { readableURL in
+
+            do {
+                try fileManager.copyItem(
+                    at: readableURL,
+                    to: temporaryURL
+                )
+            } catch {
+                copyError = error
+            }
+        }
+
+        if let error = coordinationError {
+            throw error
+        }
+
+        if let error = copyError {
+            throw error
         }
 
         guard fileManager.fileExists(
-            atPath: url.path
+            atPath: temporaryURL.path
         ) else {
-
             throw NSError(
                 domain: "AveePlayer",
                 code: 1001,
                 userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "找不到选择的音乐文件"
+                    NSLocalizedDescriptionKey: "云盘音乐复制失败"
                 ]
             )
         }
 
-        let fileExtension = url.pathExtension
-
-        let fileName = url
-            .deletingPathExtension()
-            .lastPathComponent
-
-        var destinationURL = musicFolder.appendingPathComponent(
-            url.lastPathComponent
+        // 复制到应用沙盒
+        let destinationURL = musicFolder.appendingPathComponent(
+            UUID().uuidString + "." + ext
         )
 
-        if fileManager.fileExists(
-            atPath: destinationURL.path
-        ) {
-
-            let uniqueName = UUID().uuidString
-
-            destinationURL = musicFolder.appendingPathComponent(
-                "\(fileName)_\(uniqueName).\(fileExtension)"
-            )
-        }
-
-        // 复制到应用沙盒，避免临时文件访问失效
-
         try fileManager.copyItem(
-            at: url,
+            at: temporaryURL,
             to: destinationURL
         )
 
-        // 验证音频文件
+        do {
 
-        let newAudioFile = try AVAudioFile(
-            forReading: destinationURL
-        )
-
-        guard newAudioFile.length > 0 else {
-
-            try? fileManager.removeItem(
-                at: destinationURL
+            // 验证音频文件
+            let newAudioFile = try AVAudioFile(
+                forReading: destinationURL
             )
 
-            throw NSError(
-                domain: "AveePlayer",
-                code: 1002,
-                userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "音乐文件为空或无法读取"
-                ]
-            )
+            guard newAudioFile.length > 0 else {
+                throw NSError(
+                    domain: "AveePlayer",
+                    code: 1002,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "音乐文件为空"
+                    ]
+                )
+            }
+
+            let sampleRate =
+                newAudioFile.processingFormat.sampleRate
+
+            guard sampleRate > 0 else {
+                throw NSError(
+                    domain: "AveePlayer",
+                    code: 1003,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "音乐采样率无效"
+                    ]
+                )
+            }
+
+            // 停止旧音乐
+            playerNode.stop()
+
+            isPlaying = false
+            isScheduled = false
+
+            playbackStartDate = nil
+            playbackStartOffset = 0
+            currentTime = 0
+
+            // 加载新音乐
+            audioFile = newAudioFile
+            currentURL = destinationURL
+
+            title = url.deletingPathExtension().lastPathComponent
+
+            duration = Double(newAudioFile.length) / sampleRate
+
+            try ensureEngineRunning()
+
+            scheduleCurrentAudio(from: 0)
+
+        } catch {
+
+            try? fileManager.removeItem(at: destinationURL)
+            throw error
         }
-
-        let sampleRate =
-            newAudioFile.processingFormat.sampleRate
-
-        guard sampleRate > 0 else {
-
-            throw NSError(
-                domain: "AveePlayer",
-                code: 1003,
-                userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "音乐采样率无效"
-                ]
-            )
-        }
-
-        // 停止旧音乐
-
-        playerNode.stop()
-
-        isPlaying = false
-        isScheduled = false
-
-        playbackStartDate = nil
-        playbackStartOffset = 0
-        currentTime = 0
-
-        // 设置新音乐
-
-        audioFile = newAudioFile
-        currentURL = destinationURL
-
-        title = destinationURL
-            .deletingPathExtension()
-            .lastPathComponent
-
-        duration =
-            Double(newAudioFile.length) / sampleRate
-
-        try ensureEngineRunning()
-
-        // 准备播放
-
-        scheduleCurrentAudio(from: 0)
     }
 
     // MARK: - 安排播放
 
-    private func scheduleCurrentAudio(
-        from time: Double
-    ) {
+    private func scheduleCurrentAudio(from time: Double) {
 
         guard let file = audioFile else {
             return
         }
 
-        let sampleRate =
-            file.processingFormat.sampleRate
+        let sampleRate = file.processingFormat.sampleRate
 
         guard sampleRate > 0 else {
             return
@@ -342,8 +386,7 @@ final class AudioEngineManager: ObservableObject {
             max(0, time) * sampleRate
         )
 
-        let remainingFrames =
-            file.length - startFrame
+        let remainingFrames = file.length - startFrame
 
         guard remainingFrames > 0 else {
             return
@@ -377,15 +420,9 @@ final class AudioEngineManager: ObservableObject {
         }
 
         do {
-
             try ensureEngineRunning()
-
         } catch {
-
-            print(
-                "Engine Start Error: \(error.localizedDescription)"
-            )
-
+            print("Engine Start Error: \(error.localizedDescription)")
             return
         }
 
@@ -394,14 +431,12 @@ final class AudioEngineManager: ObservableObject {
         }
 
         if currentTime >= duration {
-
             currentTime = 0
             playbackStartOffset = 0
             isScheduled = false
         }
 
         if !isScheduled {
-
             scheduleCurrentAudio(from: currentTime)
         }
 
@@ -556,7 +591,6 @@ final class AudioEngineManager: ObservableObject {
         )
 
         volume = safeVolume
-
         playerNode.volume = safeVolume
     }
 
@@ -572,7 +606,6 @@ final class AudioEngineManager: ObservableObject {
             band.frequency = frequencies[index]
             band.bandwidth = 1.0
             band.gain = 0
-
             band.bypass = false
         }
 
@@ -584,7 +617,6 @@ final class AudioEngineManager: ObservableObject {
     func setEQEnabled(_ enabled: Bool) {
 
         eqEnabled = enabled
-
         eqNode.bypass = !enabled
     }
 
@@ -605,7 +637,6 @@ final class AudioEngineManager: ObservableObject {
         )
 
         eqGains[index] = safeGain
-
         eqNode.bands[index].gain = safeGain
     }
 
@@ -614,7 +645,6 @@ final class AudioEngineManager: ObservableObject {
     func formatted(_ time: Double) -> String {
 
         let safeTime = max(0, time)
-
         let totalSeconds = Int(safeTime)
 
         let minutes = totalSeconds / 60
