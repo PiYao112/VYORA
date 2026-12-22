@@ -1,5 +1,3 @@
-
-// 导入外部音乐：兼容 iPhone 文件 App 和云端文件
 func importAudio(_ url: URL) throws {
     let hasAccess = url.startAccessingSecurityScopedResource()
     defer {
