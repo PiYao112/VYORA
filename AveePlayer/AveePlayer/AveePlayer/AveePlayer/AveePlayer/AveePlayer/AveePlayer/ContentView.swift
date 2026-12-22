@@ -8,11 +8,10 @@ struct ContentView: View {
     @State private var showingImporter = false
     @State private var showingEQ = false
     @State private var showingAbout = false
-    @State private var errorMessage: String?
+    @State private var showingMessage = false
+    @State private var statusMessage = ""
 
-    @State private var eqGains: [Double] = [
-        0, 0, 0, 0, 0
-    ]
+    @State private var eqGains: [Double] = [0, 0, 0, 0, 0]
 
     private let eqNames = [
         "低音 60 Hz",
@@ -47,44 +46,58 @@ struct ContentView: View {
                 )
             )
             .toolbar(.hidden, for: .navigationBar)
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.audio],
-                allowsMultipleSelection: false
-            ) { result in
+        }
+        .buttonStyle(.plain)
+
+        // 文件选择器放在最外层，避免内部滚动视图影响呈现
+        .fileImporter(
+            isPresented: $showingImporter,
+            allowedContentTypes: [.audio, .mp3],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else {
+                    return
+                }
+
                 do {
-                    guard let url = try result.get().first else {
-                        return
-                    }
                     try audio.importAudio(url)
+                    statusMessage = "音乐导入成功：\(audio.title)"
                 } catch {
-                    errorMessage = error.localizedDescription
+                    statusMessage = "导入失败：\(error.localizedDescription)"
                 }
-            }
-            .sheet(isPresented: $showingEQ) {
-                equalizerSheet
-            }
-            .sheet(isPresented: $showingAbout) {
-                aboutSheet
-            }
-            .alert(
-                "提示",
-                isPresented: Binding(
-                    get: { errorMessage != nil },
-                    set: {
-                        if !$0 {
-                            errorMessage = nil
-                        }
-                    }
-                )
-            ) {
-                Button("确定", role: .cancel) {
-                    errorMessage = nil
+
+                showingMessage = true
+
+            case .failure(let error):
+                let nsError = error as NSError
+
+                // 用户主动取消选择时，不显示错误
+                if nsError.code != NSUserCancelledError {
+                    statusMessage = "无法选择文件：\(error.localizedDescription)"
+                    showingMessage = true
                 }
-            } message: {
-                Text(errorMessage ?? "发生未知错误")
             }
         }
+
+        .sheet(isPresented: $showingEQ) {
+            equalizerSheet
+        }
+
+        .sheet(isPresented: $showingAbout) {
+            aboutSheet
+        }
+
+        .alert(
+            "导入音乐",
+            isPresented: $showingMessage
+        ) {
+            Button("确定", role: .cancel) { }
+        } message: {
+            Text(statusMessage)
+        }
+
         .preferredColorScheme(.dark)
     }
 
@@ -161,10 +174,7 @@ struct ContentView: View {
                         )
                         .frame(maxWidth: .infinity)
                         .frame(
-                            height: max(
-                                5,
-                                CGFloat(level) * 105
-                            )
+                            height: max(5, CGFloat(level) * 105)
                         )
                 }
             }
@@ -271,12 +281,8 @@ struct ContentView: View {
         VStack(spacing: 8) {
             Slider(
                 value: Binding(
-                    get: {
-                        audio.currentTime
-                    },
-                    set: {
-                        audio.seek(to: $0)
-                    }
+                    get: { audio.currentTime },
+                    set: { audio.seek(to: $0) }
                 ),
                 in: 0...max(audio.duration, 1)
             )
@@ -285,9 +291,7 @@ struct ContentView: View {
 
             HStack {
                 Text(audio.formatted(audio.currentTime))
-
                 Spacer()
-
                 Text(audio.formatted(audio.duration))
             }
             .font(.caption.monospacedDigit())
@@ -300,6 +304,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "speaker.fill")
+
                 Text("音量")
                     .font(.subheadline.bold())
 
@@ -312,12 +317,8 @@ struct ContentView: View {
 
             Slider(
                 value: Binding(
-                    get: {
-                        Double(audio.volume)
-                    },
-                    set: {
-                        audio.setVolume(Float($0))
-                    }
+                    get: { Double(audio.volume) },
+                    set: { audio.setVolume(Float($0)) }
                 ),
                 in: 0...1
             )
@@ -388,12 +389,8 @@ struct ContentView: View {
                     Toggle(
                         "启用均衡器",
                         isOn: Binding(
-                            get: {
-                                audio.eqEnabled
-                            },
-                            set: {
-                                audio.setEQEnabled($0)
-                            }
+                            get: { audio.eqEnabled },
+                            set: { audio.setEQEnabled($0) }
                         )
                     )
                     .tint(.purple)
@@ -405,6 +402,7 @@ struct ContentView: View {
                             HStack {
                                 Text(eqNames[index])
                                 Spacer()
+
                                 Text(
                                     String(
                                         format: "%.1f dB",
@@ -416,9 +414,7 @@ struct ContentView: View {
 
                             Slider(
                                 value: Binding(
-                                    get: {
-                                        eqGains[index]
-                                    },
+                                    get: { eqGains[index] },
                                     set: {
                                         eqGains[index] = $0
                                         audio.setEQGain(
@@ -495,7 +491,9 @@ struct ContentView: View {
                 Spacer()
             }
             .padding(25)
-            .background(Color(red: 0.07, green: 0.06, blue: 0.15))
+            .background(
+                Color(red: 0.07, green: 0.06, blue: 0.15)
+            )
             .navigationTitle("关于")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
