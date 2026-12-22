@@ -659,3 +659,50 @@ struct ContentView: View {
         }
     }
 }
+
+struct MusicLibraryView: View {
+
+    @EnvironmentObject private var audio: AudioEngineManager
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 55))
+                    .foregroundColor(.cyan)
+
+                Text("音乐库")
+                    .font(.title2)
+                    .bold()
+
+                Text(audio.currentURL == nil
+                     ? "暂时没有正在播放的音乐"
+                     : audio.title)
+                    .foregroundColor(.secondary)
+
+                if audio.currentURL != nil {
+                    Button {
+                        if audio.isPlaying {
+                            audio.pause()
+                        } else {
+                            audio.play()
+                        }
+                    } label: {
+                        Label(
+                            audio.isPlaying ? "暂停" : "播放",
+                            systemImage: audio.isPlaying
+                                ? "pause.fill"
+                                : "play.fill"
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("音乐库")
+        }
+    }
+}
