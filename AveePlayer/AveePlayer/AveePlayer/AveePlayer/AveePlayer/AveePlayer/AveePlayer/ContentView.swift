@@ -3,325 +3,238 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
+
     @EnvironmentObject private var audio: AudioEngineManager
 
     @State private var showingImporter = false
     @State private var showingEQ = false
     @State private var showingAbout = false
     @State private var showingMessage = false
+
     @State private var statusMessage = ""
+    @State private var isImporting = false
 
-    @State private var eqGains: [Double] = [0, 0, 0, 0, 0]
+    @State private var eqGains: [Double] = [
+        0, 0, 0, 0, 0
+    ]
 
-    private let eqNames = [
-        "低音 60 Hz",
-        "低中音 250 Hz",
-        "中音 1 kHz",
-        "高中音 4 kHz",
-        "高音 12 kHz"
+    private let frequencies = [
+        "60 Hz",
+        "250 Hz",
+        "1 kHz",
+        "4 kHz",
+        "12 kHz"
     ]
 
     var body: some View {
+
         NavigationStack {
+
             ZStack {
+
                 LinearGradient(
                     colors: [
-                        Color(red: 0.04, green: 0.05, blue: 0.13),
-                        Color(red: 0.10, green: 0.06, blue: 0.20)
+                        Color(red: 0.035, green: 0.04, blue: 0.12),
+                        Color(red: 0.09, green: 0.045, blue: 0.20),
+                        .black
                     ],
-                    startPoint: .top,
-                    endPoint: .bottom
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
                 .ignoresSafeArea()
 
                 ScrollView {
+
                     VStack(spacing: 22) {
+
                         header
+
                         visualizer
+
                         trackCard
+
                         playbackControls
-                        progressControl
+
                         volumeControl
+
                         toolsGrid
                     }
                     .padding()
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
-        }
-        .preferredColorScheme(.dark)
+            .navigationBarHidden(true)
 
-        .fileImporter(
-            isPresented: $showingImporter,
-            allowedContentTypes: [.audio],
-            allowsMultipleSelection: true
-        ) { result in
-            handleImport(result)
-        }
+            .fileImporter(
+                isPresented: $showingImporter,
+                allowedContentTypes: [.audio],
+                allowsMultipleSelection: true
+            ) { result in
 
-        .sheet(isPresented: $showingEQ) {
-            equalizerSheet
-        }
-
-        .sheet(isPresented: $showingAbout) {
-            aboutSheet
-        }
-
-        .alert(
-            "音乐导入",
-            isPresented: $showingMessage
-        ) {
-            Button("确定", role: .cancel) {}
-        } message: {
-            Text(statusMessage)
-        }
-    }
-
-    // MARK: - 文件导入
-
-    private func openImporter() {
-        showingImporter = true
-    }
-
-    private func handleImport(
-        _ result: Result<[URL], Error>
-    ) {
-        switch result {
-        case .success(let urls):
-
-            guard !urls.isEmpty else {
-                return
+                handleImport(result)
             }
 
-            var successCount = 0
-            var failedFiles: [String] = []
+            .alert(
+                "提示",
+                isPresented: $showingMessage
+            ) {
+                Button("确定", role: .cancel) { }
+            } message: {
+                Text(statusMessage)
+            }
 
-            for url in urls {
-                do {
-                    try audio.importAudio(url)
-                    successCount += 1
-                } catch {
-                    failedFiles.append(
-                        "\(url.lastPathComponent)：\(error.localizedDescription)"
-                    )
+            .sheet(isPresented: $showingEQ) {
+                equalizerView
+            }
+
+            .sheet(isPresented: $showingAbout) {
+                aboutView
+            }
+
+            .overlay {
+
+                if isImporting {
+
+                    ZStack {
+
+                        Color.black.opacity(0.65)
+                            .ignoresSafeArea()
+
+                        VStack(spacing: 15) {
+
+                            ProgressView()
+                                .tint(.white)
+                                .scaleEffect(1.4)
+
+                            Text("正在导入音乐...")
+                                .foregroundColor(.white)
+
+                            Text("请不要关闭软件")
+                                .font(.system(size: 12))
+                                .foregroundColor(.gray)
+                        }
+                        .padding(30)
+                        .background(.ultraThinMaterial)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: 20)
+                        )
+                    }
                 }
             }
-
-            if failedFiles.isEmpty {
-                statusMessage =
-                    "成功导入 \(successCount) 首音乐！当前播放：\(audio.title)"
-            } else {
-                statusMessage = """
-                成功导入：\(successCount) 首
-                导入失败：\(failedFiles.count) 首
-
-                \(failedFiles.joined(separator: "\n"))
-                """
-            }
-
-            showingMessage = true
-
-        case .failure(let error):
-
-            let nsError = error as NSError
-
-            if nsError.code != NSUserCancelledError {
-                statusMessage =
-                    "文件选择失败：\(error.localizedDescription)"
-                showingMessage = true
-            }
         }
+        .preferredColorScheme(.dark)
     }
 
-    // MARK: - 顶部标题
+    // MARK: - 顶部
 
     private var header: some View {
+
         HStack {
+
             VStack(alignment: .leading, spacing: 5) {
+
                 Text("AVEE PLAYER")
                     .font(.system(size: 27, weight: .black))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.cyan, .purple, .pink],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
 
-                Text("音乐播放器")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.55))
+                Text("MUSIC EXPERIENCE")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(4)
+                    .foregroundColor(.gray)
             }
 
             Spacer()
 
             Button {
-                showingAbout = true
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 23))
-                    .foregroundStyle(.cyan)
-                    .frame(width: 46, height: 46)
-                    .background(.white.opacity(0.08))
-                    .clipShape(Circle())
-            }
-            .buttonStyle(.plain)
 
-            Button(action: openImporter) {
-                Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .background(.purple)
-                    .clipShape(Circle())
+                showingAbout = true
+
+            } label: {
+
+                Image(systemName: "info.circle")
+                    .font(.system(size: 25))
+                    .foregroundColor(.white)
             }
-            .buttonStyle(.plain)
         }
     }
 
     // MARK: - 频谱
 
     private var visualizer: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("AUDIO VISUALIZER")
-                    .font(.caption.bold())
-                    .foregroundStyle(.white.opacity(0.65))
 
-                Spacer()
+        HStack(alignment: .center, spacing: 5) {
 
-                Circle()
-                    .fill(audio.isPlaying ? .green : .gray)
-                    .frame(width: 8, height: 8)
+            ForEach(
+                Array(audio.levels.enumerated()),
+                id: \.offset
+            ) { _, level in
 
-                Text(audio.isPlaying ? "PLAYING" : "STOPPED")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-
-            HStack(alignment: .center, spacing: 4) {
-                ForEach(
-                    Array(audio.levels.enumerated()),
-                    id: \.offset
-                ) { _, level in
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [.cyan, .purple],
-                                startPoint: .bottom,
-                                endPoint: .top
-                            )
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                .cyan,
+                                .purple,
+                                .pink
+                            ],
+                            startPoint: .bottom,
+                            endPoint: .top
                         )
-                        .frame(maxWidth: .infinity)
-                        .frame(
-                            height: max(
-                                5,
-                                CGFloat(level) * 105
-                            )
+                    )
+                    .frame(
+                        height: max(
+                            8,
+                            min(130, 130 * level)
                         )
-                }
+                    )
             }
-            .frame(height: 110)
-            .padding(.vertical, 10)
         }
-        .padding(18)
-        .background(.white.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .frame(height: 140)
+        .padding()
+        .background(Color.white.opacity(0.045))
+        .clipShape(
+            RoundedRectangle(cornerRadius: 22)
+        )
     }
 
-    // MARK: - 当前歌曲
+    // MARK: - 音乐信息
 
     private var trackCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("当前播放")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.55))
 
-            HStack(spacing: 14) {
-                Image(systemName: "music.note")
-                    .font(.system(size: 28))
-                    .foregroundStyle(.cyan)
-                    .frame(width: 60, height: 60)
-                    .background(.cyan.opacity(0.13))
-                    .clipShape(RoundedRectangle(cornerRadius: 15))
+        VStack(spacing: 14) {
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(audio.title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-
-                    Text(
-                        audio.currentURL == nil
-                        ? "请选择音乐文件"
-                        : "本地音乐"
+            Image(systemName: "waveform")
+                .font(.system(size: 45))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.cyan, .purple],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     )
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.55))
-                }
+                )
+
+            Text(audio.title)
+                .font(.system(size: 19, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+
+            HStack {
+
+                Text(audio.formatted(audio.currentTime))
 
                 Spacer()
 
-                Image(systemName: "waveform")
-                    .font(.title2)
-                    .foregroundStyle(.purple)
+                Text(audio.formatted(audio.duration))
             }
-        }
-        .padding(18)
-        .background(.white.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-    }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(.gray)
 
-    // MARK: - 播放控制
-
-    private var playbackControls: some View {
-        HStack(spacing: 28) {
-            Button {
-                audio.stop()
-            } label: {
-                Image(systemName: "stop.fill")
-                    .font(.title2)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 48, height: 48)
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                if audio.isPlaying {
-                    audio.pause()
-                } else {
-                    audio.play()
-                }
-            } label: {
-                Image(
-                    systemName: audio.isPlaying
-                    ? "pause.fill"
-                    : "play.fill"
-                )
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 76, height: 76)
-                .background(
-                    LinearGradient(
-                        colors: [.cyan, .purple],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .clipShape(Circle())
-            }
-            .buttonStyle(.plain)
-
-            Button(action: openImporter) {
-                Image(systemName: "music.note.list")
-                    .font(.title2)
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 48, height: 48)
-            }
-            .buttonStyle(.plain)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-    }
-
-    // MARK: - 播放进度
-
-    private var progressControl: some View {
-        VStack(spacing: 8) {
             Slider(
                 value: Binding(
                     get: {
@@ -331,39 +244,83 @@ struct ContentView: View {
                         audio.seek(to: $0)
                     }
                 ),
-                in: 0...max(audio.duration, 1)
+                in: 0...max(audio.duration, 0.01)
             )
             .tint(.cyan)
-            .disabled(audio.currentURL == nil)
-
-            HStack {
-                Text(audio.formatted(audio.currentTime))
-
-                Spacer()
-
-                Text(audio.formatted(audio.duration))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
+            .disabled(audio.duration <= 0)
         }
+        .padding(20)
+        .background(Color.white.opacity(0.055))
+        .clipShape(
+            RoundedRectangle(cornerRadius: 22)
+        )
+    }
+
+    // MARK: - 播放控制
+
+    private var playbackControls: some View {
+
+        HStack(spacing: 35) {
+
+            Button {
+
+                audio.stop()
+
+            } label: {
+
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 23))
+                    .foregroundColor(.white)
+            }
+
+            Button {
+
+                if audio.isPlaying {
+                    audio.pause()
+                } else {
+                    audio.play()
+                }
+
+            } label: {
+
+                Image(
+                    systemName: audio.isPlaying
+                    ? "pause.fill"
+                    : "play.fill"
+                )
+                .font(.system(size: 30, weight: .bold))
+                .foregroundColor(.white)
+                .frame(width: 75, height: 75)
+                .background(
+                    LinearGradient(
+                        colors: [.cyan, .purple],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .clipShape(Circle())
+            }
+        }
+        .padding(.vertical, 5)
     }
 
     // MARK: - 音量
 
     private var volumeControl: some View {
+
         VStack(alignment: .leading, spacing: 10) {
+
             HStack {
+
                 Image(systemName: "speaker.fill")
 
                 Text("音量")
-                    .font(.subheadline.bold())
 
                 Spacer()
 
                 Text("\(Int(audio.volume * 100))%")
-                    .font(.caption.monospacedDigit())
             }
-            .foregroundStyle(.white.opacity(0.8))
+            .foregroundColor(.white)
 
             Slider(
                 value: Binding(
@@ -378,135 +335,236 @@ struct ContentView: View {
             )
             .tint(.purple)
         }
-        .padding(16)
-        .background(.white.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .padding()
+        .background(Color.white.opacity(0.05))
+        .clipShape(
+            RoundedRectangle(cornerRadius: 18)
+        )
     }
 
-    // MARK: - 工具按钮
+    // MARK: - 功能按钮
 
     private var toolsGrid: some View {
-        HStack(spacing: 14) {
-            Button(action: openImporter) {
-                toolButton(
-                    icon: "folder.fill",
-                    title: "导入音乐"
-                )
-            }
-            .buttonStyle(.plain)
 
-            Button {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible()),
+                GridItem(.flexible())
+            ],
+            spacing: 14
+        ) {
+
+            toolButton(
+                "导入音乐",
+                icon: "folder.fill",
+                color: .cyan
+            ) {
+                showingImporter = true
+            }
+
+            toolButton(
+                "均衡器",
+                icon: "slider.horizontal.3",
+                color: .purple
+            ) {
                 showingEQ = true
-            } label: {
-                toolButton(
-                    icon: "slider.horizontal.3",
-                    title: "均衡器"
-                )
             }
-            .buttonStyle(.plain)
 
-            Button {
-                showingAbout = true
-            } label: {
-                toolButton(
-                    icon: "info.circle.fill",
-                    title: "关于软件"
-                )
+            toolButton(
+                "停止播放",
+                icon: "stop.circle.fill",
+                color: .pink
+            ) {
+                audio.stop()
             }
-            .buttonStyle(.plain)
+
+            toolButton(
+                "关于软件",
+                icon: "info.circle.fill",
+                color: .blue
+            ) {
+                showingAbout = true
+            }
         }
     }
 
     private func toolButton(
+        _ title: String,
         icon: String,
-        title: String
+        color: Color,
+        action: @escaping () -> Void
     ) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(.cyan)
 
-            Text(title)
-                .font(.caption.bold())
-                .foregroundStyle(.white)
+        Button(action: action) {
+
+            HStack(spacing: 10) {
+
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+
+                Text(title)
+                    .font(.system(size: 14, weight: .bold))
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 19)
+            .background(color.opacity(0.20))
+            .overlay {
+
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(
+                        color.opacity(0.5),
+                        lineWidth: 1
+                    )
+            }
+            .clipShape(
+                RoundedRectangle(cornerRadius: 16)
+            )
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 90)
-        .background(.white.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .disabled(isImporting)
+    }
+
+    // MARK: - 导入音乐
+
+    private func handleImport(
+        _ result: Result<[URL], Error>
+    ) {
+
+        switch result {
+
+        case .success(let urls):
+
+            guard !urls.isEmpty else {
+                return
+            }
+
+            guard !isImporting else {
+                return
+            }
+
+            isImporting = true
+
+            Task { @MainActor in
+
+                var successCount = 0
+                var failedFiles: [String] = []
+
+                for url in urls {
+
+                    do {
+
+                        try await audio.importAudio(url)
+
+                        successCount += 1
+
+                    } catch {
+
+                        failedFiles.append(
+                            "\(url.lastPathComponent)：\(error.localizedDescription)"
+                        )
+                    }
+                }
+
+                isImporting = false
+
+                if failedFiles.isEmpty {
+
+                    statusMessage =
+                        "成功导入 \(successCount) 首音乐！"
+
+                } else {
+
+                    statusMessage = """
+                    导入完成
+
+                    成功导入：\(successCount) 首
+                    导入失败：\(failedFiles.count) 首
+
+                    \(failedFiles.joined(separator: "\n"))
+                    """
+                }
+
+                showingMessage = true
+            }
+
+        case .failure(let error):
+
+            let nsError = error as NSError
+
+            if nsError.code != NSUserCancelledError {
+
+                statusMessage =
+                    "文件选择失败：\(error.localizedDescription)"
+
+                showingMessage = true
+            }
+        }
     }
 
     // MARK: - 均衡器
 
-    private var equalizerSheet: some View {
+    private var equalizerView: some View {
+
         NavigationStack {
-            Form {
-                Section("均衡器设置") {
-                    Toggle(
-                        "启用均衡器",
-                        isOn: Binding(
-                            get: {
-                                audio.eqEnabled
-                            },
-                            set: {
-                                audio.setEQEnabled($0)
-                            }
-                        )
+
+            VStack(spacing: 25) {
+
+                Toggle(
+                    "启用均衡器",
+                    isOn: Binding(
+                        get: {
+                            audio.eqEnabled
+                        },
+                        set: {
+                            audio.setEQEnabled($0)
+                        }
                     )
-                    .tint(.purple)
-                }
+                )
+                .tint(.purple)
 
-                Section("五段频率调节") {
-                    ForEach(0..<5, id: \.self) { index in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(eqNames[index])
+                ForEach(0..<5, id: \.self) { index in
 
-                                Spacer()
+                    VStack(spacing: 8) {
 
-                                Text(
-                                    String(
-                                        format: "%.1f dB",
-                                        eqGains[index]
-                                    )
-                                )
-                                .monospacedDigit()
-                            }
+                        HStack {
 
-                            Slider(
-                                value: Binding(
-                                    get: {
-                                        eqGains[index]
-                                    },
-                                    set: {
-                                        eqGains[index] = $0
-                                        audio.setEQGain(
-                                            Float($0),
-                                            band: index
-                                        )
-                                    }
-                                ),
-                                in: -12...12
+                            Text(frequencies[index])
+
+                            Spacer()
+
+                            Text(
+                                "\(Int(eqGains[index])) dB"
                             )
-                            .tint(.purple)
                         }
-                        .padding(.vertical, 5)
+                        .foregroundColor(.white)
+
+                        Slider(
+                            value: $eqGains[index],
+                            in: -12...12,
+                            step: 1
+                        )
+                        .tint(.cyan)
+                        .onChange(
+                            of: eqGains[index]
+                        ) { value in
+
+                            audio.setEQGain(
+                                Float(value),
+                                band: index
+                            )
+                        }
                     }
                 }
 
-                Section {
-                    Button("恢复默认") {
-                        for index in 0..<5 {
-                            eqGains[index] = 0
-                            audio.setEQGain(0, band: index)
-                        }
-                    }
-                }
+                Spacer()
             }
-            .navigationTitle("均衡器")
+            .padding()
+            .navigationTitle("五段均衡器")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+
+                ToolbarItem(placement: .topBarTrailing) {
+
                     Button("完成") {
                         showingEQ = false
                     }
@@ -515,54 +573,58 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 关于软件
+    // MARK: - 关于
 
-    private var aboutSheet: some View {
+    private var aboutView: some View {
+
         NavigationStack {
-            VStack(spacing: 20) {
+
+            VStack(spacing: 18) {
+
                 Image(systemName: "waveform.circle.fill")
                     .font(.system(size: 75))
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.cyan, .purple],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
 
                 Text("AVEE PLAYER")
-                    .font(.system(size: 26, weight: .black))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 25, weight: .black))
+                    .foregroundColor(.white)
 
-                Text("音乐播放器")
-                    .foregroundStyle(.white.opacity(0.65))
+                Text("版本 1.0")
+                    .foregroundColor(.gray)
 
                 Divider()
-                    .overlay(.white.opacity(0.2))
 
-                HStack {
-                    Text("版本")
-                    Spacer()
-                    Text("1.0")
-                }
+                Text("开发者")
+                    .foregroundColor(.gray)
 
-                HStack {
-                    Text("开发者")
-                    Spacer()
-                    Text("PiYao112")
-                }
+                Text("PiYao112")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.cyan)
 
-                HStack {
-                    Text("平台")
-                    Spacer()
-                    Text("iOS")
-                }
+                Text("感谢使用 Avee Player")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
 
                 Spacer()
             }
-            .padding(25)
+            .padding(.top, 45)
+            .frame(maxWidth: .infinity)
             .background(
-                Color(red: 0.07, green: 0.06, blue: 0.15)
+                Color.black.ignoresSafeArea()
             )
             .navigationTitle("关于")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
+
+                ToolbarItem(placement: .topBarTrailing) {
+
+                    Button("关闭") {
                         showingAbout = false
                     }
                 }
