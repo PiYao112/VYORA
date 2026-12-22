@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AVFoundation
+import MediaPlayer
 
 struct MusicTrack: Identifiable, Hashable {
     let id: String
@@ -83,6 +84,8 @@ final class AudioEngineManager: ObservableObject {
     private var progressTask: Task<Void, Never>?
     private var completionGeneration = 0
     private var isHandlingCompletion = false
+    private var shouldResumeAfterInterruption = false
+    private var lastNowPlayingUpdate = Date.distantPast
 
     private var musicFolderURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -96,6 +99,8 @@ final class AudioEngineManager: ObservableObject {
         engine.connect(eqNode, to: engine.mainMixerNode, format: nil)
         configureEqualizer()
         configureAudioSession()
+        configureLockScreenControls()
+        observeAudioInterruptions()
 
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let channelData = buffer.floatChannelData else { return }
@@ -236,6 +241,7 @@ final class AudioEngineManager: ObservableObject {
         title = track.title
         duration = Double(file.length) / rate
         UserDefaults.standard.set(track.id, forKey: "VYORA.lastTrack")
+        updateNowPlayingInfo()
 
         try ensureEngineRunning()
         scheduleCurrentAudio(from: 0)
@@ -346,6 +352,107 @@ final class AudioEngineManager: ObservableObject {
         catch { print("VYORA Audio Session Error: \(error.localizedDescription)") }
     }
 
+    // MARK: Lock Screen / Remote Controls
+    private func configureLockScreenControls() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = true
+        center.previousTrackCommand.isEnabled = true
+        center.changePlaybackPositionCommand.isEnabled = true
+
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.play() }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isPlaying ? self.pause() : self.play()
+            }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playNext() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.playPrevious() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            Task { @MainActor in self?.seek(to: event.positionTime) }
+            return .success
+        }
+    }
+
+    private func updateNowPlayingInfo() {
+        lastNowPlayingUpdate = Date()
+        guard currentURL != nil else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
+        ]
+
+        if let url = currentURL {
+            let asset = AVURLAsset(url: url)
+            for item in asset.commonMetadata {
+                guard let key = item.commonKey?.rawValue else { continue }
+                if key == AVMetadataKey.commonKeyArtist.rawValue, let artist = item.stringValue {
+                    info[MPMediaItemPropertyArtist] = artist
+                } else if key == AVMetadataKey.commonKeyAlbumName.rawValue, let album = item.stringValue {
+                    info[MPMediaItemPropertyAlbumTitle] = album
+                } else if key == AVMetadataKey.commonKeyArtwork.rawValue, let data = item.dataValue,
+                          let image = UIImage(data: data) {
+                    info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                }
+            }
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func observeAudioInterruptions() {
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            guard let rawValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: rawValue) else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                switch type {
+                case .began:
+                    self.shouldResumeAfterInterruption = self.isPlaying
+                    if self.isPlaying { self.pause() }
+                case .ended:
+                    let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                    let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                    if self.shouldResumeAfterInterruption && options.contains(.shouldResume) {
+                        try? self.ensureEngineRunning()
+                        self.play()
+                    }
+                    self.shouldResumeAfterInterruption = false
+                @unknown default:
+                    self.shouldResumeAfterInterruption = false
+                }
+            }
+        }
+    }
+
     private func ensureEngineRunning() throws {
         if !engine.isRunning { try engine.start() }
     }
@@ -390,6 +497,7 @@ final class AudioEngineManager: ObservableObject {
         playbackStartDate = Date()
         playerNode.play()
         isPlaying = true
+        updateNowPlayingInfo()
     }
 
     func pause() {
@@ -399,6 +507,7 @@ final class AudioEngineManager: ObservableObject {
         playbackStartOffset = currentTime
         playbackStartDate = nil
         isPlaying = false
+        updateNowPlayingInfo()
     }
 
     func stop() {
@@ -411,6 +520,7 @@ final class AudioEngineManager: ObservableObject {
         currentTime = 0
         isHandlingCompletion = false
         levels = Array(repeating: 0.025, count: 32)
+        updateNowPlayingInfo()
     }
 
     func seek(to time: Double) {
@@ -427,7 +537,7 @@ final class AudioEngineManager: ObservableObject {
         isHandlingCompletion = false
         if safeTime >= duration { return }
         scheduleCurrentAudio(from: safeTime)
-        if wasPlaying { play() }
+        if wasPlaying { play() } else { updateNowPlayingInfo() }
     }
 
     private func refreshCurrentTime() {
@@ -443,6 +553,9 @@ final class AudioEngineManager: ObservableObject {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard let self else { break }
                 self.refreshCurrentTime()
+                if self.isPlaying && Date().timeIntervalSince(self.lastNowPlayingUpdate) >= 1 {
+                    self.updateNowPlayingInfo()
+                }
             }
         }
     }
