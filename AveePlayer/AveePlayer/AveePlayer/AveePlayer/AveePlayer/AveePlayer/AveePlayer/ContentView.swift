@@ -51,26 +51,22 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
 
-        // 文件选择器
         .fileImporter(
             isPresented: $showingImporter,
             allowedContentTypes: [.audio],
-            allowsMultipleSelection: false
+            allowsMultipleSelection: true
         ) { result in
             handleImport(result)
         }
 
-        // 均衡器
         .sheet(isPresented: $showingEQ) {
             equalizerSheet
         }
 
-        // 关于
         .sheet(isPresented: $showingAbout) {
             aboutSheet
         }
 
-        // 导入结果提示
         .alert(
             "音乐导入",
             isPresented: $showingMessage
@@ -92,24 +88,46 @@ struct ContentView: View {
     ) {
         switch result {
         case .success(let urls):
-            guard let url = urls.first else {
+
+            guard !urls.isEmpty else {
                 return
             }
 
-            do {
-                try audio.importAudio(url)
-                statusMessage = "导入成功：\(audio.title)"
-            } catch {
-                statusMessage = "导入失败：\(error.localizedDescription)"
+            var successCount = 0
+            var failedFiles: [String] = []
+
+            for url in urls {
+                do {
+                    try audio.importAudio(url)
+                    successCount += 1
+                } catch {
+                    failedFiles.append(
+                        "\(url.lastPathComponent)：\(error.localizedDescription)"
+                    )
+                }
+            }
+
+            if failedFiles.isEmpty {
+                statusMessage =
+                    "成功导入 \(successCount) 首音乐！当前播放：\(audio.title)"
+            } else {
+                statusMessage = """
+                成功导入：\(successCount) 首
+                导入失败：\(failedFiles.count) 首
+
+                \(failedFiles.joined(separator: "\n"))
+                """
             }
 
             showingMessage = true
 
         case .failure(let error):
+
             let nsError = error as NSError
 
             if nsError.code != NSUserCancelledError {
-                statusMessage = "文件选择失败：\(error.localizedDescription)"
+                statusMessage =
+                    "文件选择失败：\(error.localizedDescription)"
                 showingMessage = true
             }
         }
@@ -140,7 +158,6 @@ struct ContentView: View {
                     .frame(width: 46, height: 46)
                     .background(.white.opacity(0.08))
                     .clipShape(Circle())
-                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
 
@@ -151,7 +168,6 @@ struct ContentView: View {
                     .frame(width: 46, height: 46)
                     .background(.purple)
                     .clipShape(Circle())
-                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
         }
@@ -261,7 +277,6 @@ struct ContentView: View {
                     .font(.title2)
                     .foregroundStyle(.white.opacity(0.75))
                     .frame(width: 48, height: 48)
-                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -288,7 +303,6 @@ struct ContentView: View {
                     )
                 )
                 .clipShape(Circle())
-                .contentShape(Circle())
             }
             .buttonStyle(.plain)
 
@@ -297,7 +311,6 @@ struct ContentView: View {
                     .font(.title2)
                     .foregroundStyle(.white.opacity(0.75))
                     .frame(width: 48, height: 48)
-                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -379,7 +392,6 @@ struct ContentView: View {
                     icon: "folder.fill",
                     title: "导入音乐"
                 )
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -390,7 +402,6 @@ struct ContentView: View {
                     icon: "slider.horizontal.3",
                     title: "均衡器"
                 )
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -401,7 +412,6 @@ struct ContentView: View {
                     icon: "info.circle.fill",
                     title: "关于软件"
                 )
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
