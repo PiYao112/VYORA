@@ -20,17 +20,28 @@ private func copyCoordinatedFile(from sourceURL: URL, to destinationURL: URL) th
     let coordinator = NSFileCoordinator()
     var coordinationError: NSError?
     var copyError: Error?
-    coordinator.coordinate(readingItemAt: sourceURL, options: [], error: &coordinationError) { readableURL in
+
+    coordinator.coordinate(
+        readingItemAt: sourceURL,
+        options: [],
+        error: &coordinationError
+    ) { readableURL in
         do {
             try FileManager.default.copyItem(at: readableURL, to: destinationURL)
         } catch {
             copyError = error
         }
     }
+
     if let error = coordinationError { throw error }
     if let error = copyError { throw error }
+
     guard FileManager.default.fileExists(atPath: destinationURL.path) else {
-        throw NSError(domain: "VYORA", code: 1001, userInfo: [NSLocalizedDescriptionKey: "音乐文件没有成功复制到 App 沙盒"])
+        throw NSError(
+            domain: "VYORA",
+            code: 1001,
+            userInfo: [NSLocalizedDescriptionKey: "音乐文件没有成功复制到 App 沙盒"]
+        )
     }
 }
 
@@ -75,12 +86,14 @@ final class AudioEngineManager: ObservableObject {
             let frameCount = Int(buffer.frameLength)
             let channelCount = Int(buffer.format.channelCount)
             guard frameCount > 0, channelCount > 0 else { return }
+
             var bars: [CGFloat] = []
             for index in 0..<32 {
                 let start = index * frameCount / 32
                 let end = max(start + 1, (index + 1) * frameCount / 32)
                 var energy: Double = 0
                 var count = 0
+
                 for frame in start..<min(end, frameCount) {
                     for channel in 0..<channelCount {
                         let sample = Double(channelData[channel][frame])
@@ -88,40 +101,62 @@ final class AudioEngineManager: ObservableObject {
                         count += 1
                     }
                 }
+
                 let rms = count > 0 ? sqrt(energy / Double(count)) : 0
                 bars.append(CGFloat(min(1.0, max(0.03, rms * 5.0))))
             }
-            Task { @MainActor [weak self] in self?.levels = bars }
+
+            Task { @MainActor [weak self] in
+                self?.levels = bars
+            }
         }
 
         playerNode.volume = volume
-        do { try engine.start() }
-        catch { print("VYORA Audio Engine Start Error: \(error.localizedDescription)") }
+
+        do {
+            try engine.start()
+        } catch {
+            print("VYORA Audio Engine Start Error: \(error.localizedDescription)")
+        }
 
         refreshLibrary()
+
         if let savedName = UserDefaults.standard.string(forKey: "VYORA.lastTrack"),
            let savedTrack = importedTracks.first(where: { $0.id == savedName }) {
             try? loadTrack(savedTrack)
         }
+
         startProgressTimer()
     }
 
-    deinit { progressTask?.cancel() }
+    deinit {
+        progressTask?.cancel()
+    }
 
-    // MARK: 音乐库：每次启动扫描沙盒目录，已导入文件会保留
+    // MARK: - Music Library
+
     func refreshLibrary() {
         do {
-            try FileManager.default.createDirectory(at: musicFolderURL, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: musicFolderURL,
+                withIntermediateDirectories: true
+            )
+
             let urls = try FileManager.default.contentsOfDirectory(
                 at: musicFolderURL,
                 includingPropertiesForKeys: [.isRegularFileKey],
                 options: [.skipsHiddenFiles]
             )
+
             importedTracks = urls.compactMap { url in
                 guard let file = try? AVAudioFile(forReading: url) else { return nil }
                 let rate = file.processingFormat.sampleRate
                 guard rate > 0, file.length > 0 else { return nil }
-                return MusicTrack(fileURL: url, duration: Double(file.length) / rate)
+
+                return MusicTrack(
+                    fileURL: url,
+                    duration: Double(file.length) / rate
+                )
             }.sorted {
                 $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
             }
@@ -130,46 +165,133 @@ final class AudioEngineManager: ObservableObject {
         }
     }
 
-    // MARK: 导入单首；ContentView 会循环调用，因此支持一次多选
+    // MARK: - Import Audio
+
     func importAudio(_ url: URL) async throws {
-        let fm = FileManager.default
-        let hasAccess = url.startAccessingSecurityScopedResource()
-        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        let fileManager = FileManager.default
+
+        // Keep security-scoped access active for the entire import operation.
+        let hasSecurityAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasSecurityAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
 
         try await waitForICloudDownload(url)
-        try fm.createDirectory(at: musicFolderURL, withIntermediateDirectories: true)
-        let ext = url.pathExtension.isEmpty ? "audio" : url.pathExtension
-        let destinationURL = musicFolderURL.appendingPathComponent(UUID().uuidString + "." + ext)
+
+        try fileManager.createDirectory(
+            at: musicFolderURL,
+            withIntermediateDirectories: true
+        )
+
+        guard fileManager.fileExists(atPath: url.path) else {
+            throw NSError(
+                domain: "VYORA",
+                code: 1006,
+                userInfo: [
+                    NSLocalizedDescriptionKey: "找不到所选音乐文件，请重新选择"
+                ]
+            )
+        }
+
+        let fileExtension = url.pathExtension.isEmpty ? "audio" : url.pathExtension
+        let destinationURL = musicFolderURL
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(fileExtension)
 
         do {
-            let sourceURL = url
-            try await Task.detached(priority: .userInitiated) {
-                try copyCoordinatedFile(from: sourceURL, to: destinationURL)
-            }.value
+            // First attempt: coordinated copy, suitable for Files/iCloud providers.
+            do {
+                try copyCoordinatedFile(
+                    from: url,
+                    to: destinationURL
+                )
+            } catch {
+                // Remove any partial output before trying the fallback.
+                try? fileManager.removeItem(at: destinationURL)
 
-            let newFile = try AVAudioFile(forReading: destinationURL)
-            let sampleRate = newFile.processingFormat.sampleRate
-            guard newFile.length > 0, sampleRate > 0 else {
-                throw NSError(domain: "VYORA", code: 1002, userInfo: [NSLocalizedDescriptionKey: "文件不是可播放的音频，或文件内容为空"])
+                // Fallback: direct copy while the security-scoped URL is still open.
+                do {
+                    try fileManager.copyItem(
+                        at: url,
+                        to: destinationURL
+                    )
+                } catch {
+                    throw NSError(
+                        domain: "VYORA",
+                        code: 1007,
+                        userInfo: [
+                            NSLocalizedDescriptionKey:
+                                "复制音乐文件失败：\(error.localizedDescription)"
+                        ]
+                    )
+                }
             }
+
+            // Confirm that the copied file is a readable, non-empty audio file.
+            let importedFile: AVAudioFile
+            do {
+                importedFile = try AVAudioFile(forReading: destinationURL)
+            } catch {
+                throw NSError(
+                    domain: "VYORA",
+                    code: 1008,
+                    userInfo: [
+                        NSLocalizedDescriptionKey:
+                            "文件已复制，但 iOS 无法读取该音频格式：\(error.localizedDescription)"
+                    ]
+                )
+            }
+
+            let sampleRate = importedFile.processingFormat.sampleRate
+            guard importedFile.length > 0, sampleRate > 0 else {
+                throw NSError(
+                    domain: "VYORA",
+                    code: 1002,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "音频文件为空或格式无法播放"
+                    ]
+                )
+            }
+
             refreshLibrary()
-            guard let track = importedTracks.first(where: { $0.fileURL == destinationURL }) else {
-                throw NSError(domain: "VYORA", code: 1003, userInfo: [NSLocalizedDescriptionKey: "歌曲已复制，但无法加入音乐库"])
+
+            guard let track = importedTracks.first(
+                where: { $0.fileURL.standardizedFileURL == destinationURL.standardizedFileURL }
+            ) else {
+                throw NSError(
+                    domain: "VYORA",
+                    code: 1003,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "歌曲复制成功，但加入音乐库失败"
+                    ]
+                )
             }
+
             try loadTrack(track)
+
         } catch {
-            try? fm.removeItem(at: destinationURL)
+            try? fileManager.removeItem(at: destinationURL)
             refreshLibrary()
             throw error
         }
     }
 
+    // MARK: - Track Playback
+
     func loadTrack(_ track: MusicTrack) throws {
         let file = try AVAudioFile(forReading: track.fileURL)
         let rate = file.processingFormat.sampleRate
+
         guard rate > 0, file.length > 0 else {
-            throw NSError(domain: "VYORA", code: 1004, userInfo: [NSLocalizedDescriptionKey: "无法读取这首音乐"])
+            throw NSError(
+                domain: "VYORA",
+                code: 1004,
+                userInfo: [NSLocalizedDescriptionKey: "无法读取这首音乐"]
+            )
         }
+
         playerNode.stop()
         isPlaying = false
         isScheduled = false
@@ -180,20 +302,27 @@ final class AudioEngineManager: ObservableObject {
         currentURL = track.fileURL
         title = track.title
         duration = Double(file.length) / rate
+
         UserDefaults.standard.set(track.id, forKey: "VYORA.lastTrack")
+
         try ensureEngineRunning()
         scheduleCurrentAudio(from: 0)
     }
 
     func playTrack(_ track: MusicTrack) {
-        do { try loadTrack(track); play() }
-        catch { print("VYORA Load Track Error: \(error.localizedDescription)") }
+        do {
+            try loadTrack(track)
+            play()
+        } catch {
+            print("VYORA Load Track Error: \(error.localizedDescription)")
+        }
     }
 
     func playPrevious() {
         guard !importedTracks.isEmpty else { return }
         let index = importedTracks.firstIndex(where: { $0.fileURL == currentURL }) ?? 0
-        playTrack(importedTracks[index > 0 ? index - 1 : importedTracks.count - 1])
+        let previousIndex = index > 0 ? index - 1 : importedTracks.count - 1
+        playTrack(importedTracks[previousIndex])
     }
 
     func playNext() {
@@ -211,6 +340,7 @@ final class AudioEngineManager: ObservableObject {
             duration = 0
             UserDefaults.standard.removeObject(forKey: "VYORA.lastTrack")
         }
+
         do {
             try FileManager.default.removeItem(at: track.fileURL)
             refreshLibrary()
@@ -219,57 +349,107 @@ final class AudioEngineManager: ObservableObject {
         }
     }
 
+    // MARK: - iCloud Download
+
     private func waitForICloudDownload(_ url: URL) async throws {
-        let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        let keys: Set<URLResourceKey> = [
+            .isUbiquitousItemKey,
+            .ubiquitousItemDownloadingStatusKey
+        ]
+
         let values = try url.resourceValues(forKeys: keys)
         guard values.isUbiquitousItem == true else { return }
+
         try FileManager.default.startDownloadingUbiquitousItem(at: url)
+
         for _ in 0..<120 {
             try Task.checkCancellation()
-            let current = try url.resourceValues(forKeys: keys)
-            if current.ubiquitousItemDownloadingStatus == .current { return }
+
+            let currentValues = try url.resourceValues(forKeys: keys)
+            if currentValues.ubiquitousItemDownloadingStatus == .current {
+                return
+            }
+
             try await Task.sleep(nanoseconds: 500_000_000)
         }
-        throw NSError(domain: "VYORA", code: 1005, userInfo: [NSLocalizedDescriptionKey: "云盘音乐下载超时，请先在文件 App 中下载音乐后重试"])
+
+        throw NSError(
+            domain: "VYORA",
+            code: 1005,
+            userInfo: [
+                NSLocalizedDescriptionKey:
+                    "云盘音乐下载超时，请先在文件 App 中下载音乐后重试"
+            ]
+        )
     }
+
+    // MARK: - Audio Engine
 
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
+
         do {
             try session.setCategory(.playback, mode: .default, options: [])
             try session.setActive(true)
-        } catch { print("VYORA Audio Session Error: \(error.localizedDescription)") }
+        } catch {
+            print("VYORA Audio Session Error: \(error.localizedDescription)")
+        }
     }
 
     private func ensureEngineRunning() throws {
-        if !engine.isRunning { try engine.start() }
+        if !engine.isRunning {
+            try engine.start()
+        }
     }
 
     private func scheduleCurrentAudio(from time: Double) {
         guard let file = audioFile else { return }
-        let rate = file.processingFormat.sampleRate
-        guard rate > 0 else { return }
-        let startFrame = AVAudioFramePosition(max(0, time) * rate)
-        let remaining = file.length - startFrame
-        guard remaining > 0 else { return }
-        let count = AVAudioFrameCount(min(remaining, Int64(UInt32.max)))
+
+        let sampleRate = file.processingFormat.sampleRate
+        guard sampleRate > 0 else { return }
+
+        let startFrame = AVAudioFramePosition(max(0, time) * sampleRate)
+        let remainingFrames = file.length - startFrame
+        guard remainingFrames > 0 else { return }
+
+        let frameCount = AVAudioFrameCount(
+            min(remainingFrames, Int64(UInt32.max))
+        )
+
         playerNode.stop()
-        playerNode.scheduleSegment(file, startingFrame: startFrame, frameCount: count, at: nil)
+        playerNode.scheduleSegment(
+            file,
+            startingFrame: startFrame,
+            frameCount: frameCount,
+            at: nil
+        )
         isScheduled = true
     }
 
     func play() {
         guard audioFile != nil else { return }
-        do { try ensureEngineRunning() }
-        catch { print("VYORA Engine Start Error: \(error.localizedDescription)"); return }
+
+        do {
+            try ensureEngineRunning()
+        } catch {
+            print("VYORA Engine Start Error: \(error.localizedDescription)")
+            return
+        }
+
         guard !isPlaying else { return }
+
         if currentTime >= duration {
             currentTime = 0
             playbackStartOffset = 0
             isScheduled = false
         }
-        if !isScheduled { scheduleCurrentAudio(from: currentTime) }
+
+        if !isScheduled {
+            scheduleCurrentAudio(from: currentTime)
+        }
+
         guard isScheduled else { return }
+
         playbackStartOffset = currentTime
         playbackStartDate = Date()
         playerNode.play()
@@ -278,6 +458,7 @@ final class AudioEngineManager: ObservableObject {
 
     func pause() {
         guard isPlaying else { return }
+
         refreshCurrentTime()
         playerNode.pause()
         playbackStartOffset = currentTime
@@ -297,22 +478,33 @@ final class AudioEngineManager: ObservableObject {
 
     func seek(to time: Double) {
         guard audioFile != nil else { return }
+
         let wasPlaying = isPlaying
         let safeTime = min(max(time, 0), duration)
+
         playerNode.stop()
         currentTime = safeTime
         playbackStartOffset = safeTime
         playbackStartDate = nil
         isScheduled = false
         isPlaying = false
+
         if safeTime >= duration { return }
+
         scheduleCurrentAudio(from: safeTime)
-        if wasPlaying { play() }
+        if wasPlaying {
+            play()
+        }
     }
 
     private func refreshCurrentTime() {
         guard isPlaying, let startDate = playbackStartDate else { return }
-        currentTime = min(duration, playbackStartOffset + Date().timeIntervalSince(startDate))
+
+        currentTime = min(
+            duration,
+            playbackStartOffset + Date().timeIntervalSince(startDate)
+        )
+
         if currentTime >= duration {
             playerNode.stop()
             isPlaying = false
@@ -325,6 +517,7 @@ final class AudioEngineManager: ObservableObject {
 
     private func startProgressTimer() {
         progressTask?.cancel()
+
         progressTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 100_000_000)
@@ -334,10 +527,14 @@ final class AudioEngineManager: ObservableObject {
         }
     }
 
+    // MARK: - Volume
+
     func setVolume(_ value: Float) {
         volume = min(max(value, 0), 1)
         playerNode.volume = volume
     }
+
+    // MARK: - Equalizer
 
     private func configureEqualizer() {
         for index in 0..<5 {
@@ -348,6 +545,7 @@ final class AudioEngineManager: ObservableObject {
             band.gain = 0
             band.bypass = false
         }
+
         eqNode.bypass = true
     }
 
@@ -358,10 +556,13 @@ final class AudioEngineManager: ObservableObject {
 
     func setEQGain(_ gain: Float, band index: Int) {
         guard (0..<5).contains(index) else { return }
+
         let safeGain = min(max(gain, -12), 12)
         eqGains[index] = safeGain
         eqNode.bands[index].gain = safeGain
     }
+
+    // MARK: - Time Formatting
 
     func formatted(_ time: Double) -> String {
         let seconds = Int(max(0, time))
