@@ -12,11 +12,13 @@ final class AudioEngineManager: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var levels: [CGFloat] = Array(repeating: 0.04, count: 32)
+
     @Published var volume: Float = 0.85 {
         didSet {
             engine.mainMixerNode.outputVolume = min(max(volume, 0), 1)
         }
     }
+
     @Published var eqEnabled = false
 
     let engine = AVAudioEngine()
@@ -65,9 +67,10 @@ final class AudioEngineManager: ObservableObject {
         engine.mainMixerNode.outputVolume = volume
     }
 
-    // 导入外部音乐
+    // 导入外部音乐：兼容 iPhone 文件 App 和 iCloud 文件
     func importAudio(_ url: URL) throws {
         let hasAccess = url.startAccessingSecurityScopedResource()
+
         defer {
             if hasAccess {
                 url.stopAccessingSecurityScopedResource()
@@ -75,6 +78,7 @@ final class AudioEngineManager: ObservableObject {
         }
 
         let fileManager = FileManager.default
+
         let documents = fileManager.urls(
             for: .documentDirectory,
             in: .userDomainMask
@@ -91,21 +95,48 @@ final class AudioEngineManager: ObservableObject {
         )
 
         let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension
+
         let destination = importDirectory.appendingPathComponent(
             UUID().uuidString + "." + ext
         )
 
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var copyError: Error?
+
+        coordinator.coordinate(
+            readingItemAt: url,
+            options: [],
+            error: &coordinationError
+        ) { coordinatedURL in
+            do {
+                try fileManager.copyItem(
+                    at: coordinatedURL,
+                    to: destination
+                )
+            } catch {
+                copyError = error
+            }
+        }
+
+        if let coordinationError {
+            throw coordinationError
+        }
+
+        if let copyError {
+            throw copyError
+        }
+
         do {
-            try fileManager.copyItem(at: url, to: destination)
             try load(destination)
+            title = url.deletingPathExtension().lastPathComponent
         } catch {
             try? fileManager.removeItem(at: destination)
             throw error
         }
     }
 
-    // 内置歌曲：Beyond - 海阔天空
-    // 音频文件需要放入 Xcode 工程资源中
+    // 内置歌曲
     func loadBuiltInSong() throws {
         guard let url = Bundle.main.url(
             forResource: "海阔天空",
