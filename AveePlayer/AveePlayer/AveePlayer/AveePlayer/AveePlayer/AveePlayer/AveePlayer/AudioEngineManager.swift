@@ -3,6 +3,58 @@ import Foundation
 import SwiftUI
 import AVFoundation
 
+// MARK: - 协调复制外部文件
+// 在后台线程执行，避免大型音乐文件复制时阻塞界面。
+
+private func copyCoordinatedFile(
+    from sourceURL: URL,
+    to destinationURL: URL
+) throws {
+
+    let fileManager = FileManager.default
+    let coordinator = NSFileCoordinator()
+
+    var coordinationError: NSError?
+    var copyError: Error?
+
+    coordinator.coordinate(
+        readingItemAt: sourceURL,
+        options: [],
+        error: &coordinationError
+    ) { readableURL in
+
+        do {
+            try fileManager.copyItem(
+                at: readableURL,
+                to: destinationURL
+            )
+        } catch {
+            copyError = error
+        }
+    }
+
+    if let error = coordinationError {
+        throw error
+    }
+
+    if let error = copyError {
+        throw error
+    }
+
+    guard fileManager.fileExists(
+        atPath: destinationURL.path
+    ) else {
+        throw NSError(
+            domain: "AveePlayer",
+            code: 1001,
+            userInfo: [
+                NSLocalizedDescriptionKey:
+                    "音乐文件没有成功复制到 App 沙盒"
+            ]
+        )
+    }
+}
+
 @MainActor
 final class AudioEngineManager: ObservableObject {
 
@@ -127,7 +179,11 @@ final class AudioEngineManager: ObservableObject {
 
         playerNode.volume = volume
 
-        try? engine.start()
+        do {
+            try engine.start()
+        } catch {
+            print("Audio Engine Start Error: \(error.localizedDescription)")
+        }
 
         startProgressTimer()
     }
@@ -217,6 +273,7 @@ final class AudioEngineManager: ObservableObject {
 
         let fileManager = FileManager.default
 
+        // 获取外部文件访问权限
         let hasAccess = url.startAccessingSecurityScopedResource()
 
         defer {
@@ -225,10 +282,10 @@ final class AudioEngineManager: ObservableObject {
             }
         }
 
-        // 等待云盘文件下载
+        // 等待 iCloud 文件下载
         try await waitForICloudDownload(url)
 
-        // 创建应用音乐目录
+        // 创建 App 沙盒音乐目录
         let documentsURL = fileManager.urls(
             for: .documentDirectory,
             in: .userDomainMask
@@ -244,72 +301,30 @@ final class AudioEngineManager: ObservableObject {
             withIntermediateDirectories: true
         )
 
-        // 创建临时文件
         let ext = url.pathExtension.isEmpty
             ? "audio"
             : url.pathExtension
 
-        let temporaryURL = fileManager.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString)
-            .appendingPathExtension(ext)
-
-        defer {
-            try? fileManager.removeItem(at: temporaryURL)
-        }
-
-        // 协调读取云盘文件
-        let coordinator = NSFileCoordinator()
-
-        var coordinationError: NSError?
-        var copyError: Error?
-
-        coordinator.coordinate(
-            readingItemAt: url,
-            options: [],
-            error: &coordinationError
-        ) { readableURL in
-
-            do {
-                try fileManager.copyItem(
-                    at: readableURL,
-                    to: temporaryURL
-                )
-            } catch {
-                copyError = error
-            }
-        }
-
-        if let error = coordinationError {
-            throw error
-        }
-
-        if let error = copyError {
-            throw error
-        }
-
-        guard fileManager.fileExists(
-            atPath: temporaryURL.path
-        ) else {
-            throw NSError(
-                domain: "AveePlayer",
-                code: 1001,
-                userInfo: [
-                    NSLocalizedDescriptionKey: "云盘音乐复制失败"
-                ]
-            )
-        }
-
-        // 复制到应用沙盒
         let destinationURL = musicFolder.appendingPathComponent(
             UUID().uuidString + "." + ext
         )
 
-        try fileManager.copyItem(
-            at: temporaryURL,
-            to: destinationURL
-        )
-
         do {
+
+            // 后台执行协调复制
+            // 安全作用域在复制完成之前保持有效
+
+            let sourceURL = url
+            let targetURL = destinationURL
+
+            try await Task.detached(
+                priority: .userInitiated
+            ) {
+                try copyCoordinatedFile(
+                    from: sourceURL,
+                    to: targetURL
+                )
+            }.value
 
             // 验证音频文件
             let newAudioFile = try AVAudioFile(
@@ -357,13 +372,16 @@ final class AudioEngineManager: ObservableObject {
 
             duration = Double(newAudioFile.length) / sampleRate
 
+            // 启动音频引擎
             try ensureEngineRunning()
 
+            // 准备播放
             scheduleCurrentAudio(from: 0)
 
         } catch {
 
             try? fileManager.removeItem(at: destinationURL)
+
             throw error
         }
     }
