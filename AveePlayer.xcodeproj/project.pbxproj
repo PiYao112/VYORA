@@ -1,3 +1,4 @@
+
 // !$*UTF8*$!
 {
  archiveVersion = 1;
@@ -20,7 +21,7 @@
 
 /* Begin PBXGroup section */
   C10000000000000000000001 = {isa = PBXGroup; children = (C10000000000000000000002 /* AveePlayer */, C10000000000000000000003 /* Products */, ); sourceTree = "<group>"; };
-  C10000000000000000000002 /* AveePlayer */ = {isa = PBXGroup; path = AveePlayer; sourceTree = "<group>"; children = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003, ); };
+  C10000000000000000000002 /* AveePlayer */ = {isa = PBXGroup; path = "AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer"; sourceTree = "<group>"; children = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003, ); };
   C10000000000000000000003 /* Products */ = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (B10000000000000000000004, ); };
 /* End PBXGroup section */
 
