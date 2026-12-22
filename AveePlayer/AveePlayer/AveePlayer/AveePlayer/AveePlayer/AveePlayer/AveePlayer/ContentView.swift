@@ -34,6 +34,10 @@ enum VisualizerStyle: String, CaseIterable, Identifiable {
 
 private let vyoraAccent = Color(red: 0.69, green: 0.53, blue: 1.0)
 
+private enum VYORATab: Hashable {
+    case player, library, visualizer, equalizer, settings
+}
+
 struct ContentView: View {
     @EnvironmentObject private var audio: AudioEngineManager
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
@@ -41,18 +45,20 @@ struct ContentView: View {
     @AppStorage("VYORA.backgroundBlur") private var backgroundBlur = 8.0
     @AppStorage("VYORA.theme") private var themeName = "紫夜"
     @AppStorage("VYORA.glassStrength") private var glassStrength = 0.78
+    @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
+    @State private var selectedTab: VYORATab = .player
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
-    @State private var showingEQ = false
     @State private var showingAbout = false
-    @State private var showingVisualizer = false
-    @State private var showingSettings = false
     @State private var showingMessage = false
     @State private var statusMessage = ""
     @State private var isImporting = false
     @State private var eqGains: [Double] = [0, 0, 0, 0, 0]
+    @State private var visualizerStyle: VisualizerStyle = .spectrum
+    @State private var visualizerSensitivity: Double = 1.5
+    @State private var visualizerColor: Color = .cyan
 
     private let frequencies = ["60 Hz", "250 Hz", "1 kHz", "4 kHz", "12 kHz"]
 
@@ -66,59 +72,95 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                backgroundView
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 22) {
-                        header
-                        visualizerCard
-                        nowPlayingCard
-                        playbackControls
-                        volumeCard
-                        quickActions
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 14)
-                    .padding(.bottom, 34)
-                }
+        ZStack {
+            backgroundView
+            TabView(selection: $selectedTab) {
+                playerPage
+                    .tabItem { Label("播放", systemImage: "play.circle.fill") }
+                    .tag(VYORATab.player)
+
+                MusicLibraryView()
+                    .environmentObject(audio)
+                    .tabItem { Label("音乐库", systemImage: "music.note.list") }
+                    .tag(VYORATab.library)
+
+                visualizerTab
+                    .tabItem { Label("可视化", systemImage: "waveform.path") }
+                    .tag(VYORATab.visualizer)
+
+                equalizerTab
+                    .tabItem { Label("均衡器", systemImage: "slider.horizontal.3") }
+                    .tag(VYORATab.equalizer)
+
+                settingsView
+                    .tabItem { Label("设置", systemImage: "gearshape.fill") }
+                    .tag(VYORATab.settings)
             }
-            .navigationBarHidden(true)
-            .sheet(isPresented: $showingImporter) {
-                AudioDocumentPicker(
-                    onPick: { urls in showingImporter = false; handleImport(urls) },
-                    onCancel: { showingImporter = false }
-                )
-                .ignoresSafeArea()
-            }
-            .sheet(isPresented: $showingEQ) { equalizerView }
-            .sheet(isPresented: $showingAbout) { aboutView }
-            .sheet(isPresented: $showingSettings) { settingsView }
-            .fullScreenCover(isPresented: $showingVisualizer) {
-                VisualizerFullScreenView().environmentObject(audio)
-            }
-            .alert("VYORA", isPresented: $showingMessage) {
-                Button("好的", role: .cancel) { }
-            } message: { Text(statusMessage) }
-            .overlay {
-                if isImporting {
-                    ZStack {
-                        Color.black.opacity(0.68).ignoresSafeArea()
-                        VStack(spacing: 14) {
-                            ProgressView().tint(.white).scaleEffect(1.3)
-                            Text("正在导入音乐…").font(.headline)
-                            Text("请保持 VYORA 在前台").font(.caption).foregroundStyle(.white.opacity(0.65))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(30)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-                    }
-                }
-            }
-            .onAppear(perform: loadBackgroundImage)
-            .onChange(of: backgroundPath) { _ in loadBackgroundImage() }
+            .tint(vyoraAccent)
         }
+        .sheet(isPresented: $showingImporter) {
+            AudioDocumentPicker(
+                onPick: { urls in showingImporter = false; handleImport(urls) },
+                onCancel: { showingImporter = false }
+            )
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingAbout) { aboutView }
+        .alert("VYORA", isPresented: $showingMessage) {
+            Button("好的", role: .cancel) { }
+        } message: { Text(statusMessage) }
+        .overlay {
+            if isImporting {
+                ZStack {
+                    Color.black.opacity(0.68).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        ProgressView().tint(.white).scaleEffect(1.3)
+                        Text("正在导入音乐…").font(.headline)
+                        Text("请保持 VYORA 在前台").font(.caption).foregroundStyle(.white.opacity(0.65))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(30)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                }
+            }
+        }
+        .onAppear {
+            loadBackgroundImage()
+            visualizerStyle = VisualizerStyle(rawValue: savedVisualizerStyle) ?? .spectrum
+        }
+        .onChange(of: backgroundPath) { _ in loadBackgroundImage() }
         .preferredColorScheme(.dark)
+    }
+
+    private var playerPage: some View {
+        GeometryReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 15) {
+                    header
+                    compactVisualizerCard
+                    nowPlayingCard(availableHeight: proxy.size.height)
+                    playbackControls
+                    volumeCard
+                    Button {
+                        showingImporter = true
+                    } label: {
+                        Label("导入音乐", systemImage: "plus")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 56)
+                            .background(LinearGradient(colors: [.purple, .indigo], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isImporting)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 22)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 
     private var backgroundView: some View {
@@ -136,7 +178,7 @@ struct ContentView: View {
 
     private func glassCard<Content: View>(radius: CGFloat = 25, @ViewBuilder content: () -> Content) -> some View {
         content()
-            .padding(18)
+            .padding(16)
             .background(.ultraThinMaterial.opacity(glassStrength), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(.white.opacity(0.12 + glassStrength * 0.08), lineWidth: 1))
             .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
@@ -149,78 +191,78 @@ struct ContentView: View {
 
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Image(systemName: "waveform.path").font(.system(size: 23, weight: .bold)).foregroundStyle(vyoraAccent)
-                    Text("VYORA").font(.system(size: 30, weight: .black, design: .rounded)).tracking(2.5).foregroundStyle(.white)
+                    Image(systemName: "waveform.path").font(.system(size: 21, weight: .bold)).foregroundStyle(vyoraAccent)
+                    Text("VYORA").font(.system(size: 27, weight: .black, design: .rounded)).tracking(2.2).foregroundStyle(.white)
                 }
-                Text("YOUR MUSIC. YOUR WORLD.").font(.system(size: 9, weight: .bold)).tracking(2.7).foregroundStyle(.white.opacity(0.58))
+                Text("YOUR MUSIC. YOUR WORLD.").font(.system(size: 9, weight: .bold)).tracking(2.2).foregroundStyle(.white.opacity(0.58))
             }
             Spacer()
-            Button { showingSettings = true } label: {
-                Image(systemName: "gearshape.fill").font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 52, height: 52)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
-            }
             Button { showingAbout = true } label: {
                 Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white).frame(width: 52, height: 52)
+                    .foregroundStyle(.white).frame(width: 46, height: 46)
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
             }
         }
     }
 
-    private var visualizerCard: some View {
-        Button { showingVisualizer = true } label: {
-            glassCard {
-                VStack(alignment: .leading, spacing: 13) {
+    private var compactVisualizerCard: some View {
+        Button { selectedTab = .visualizer } label: {
+            glassCard(radius: 21) {
+                VStack(alignment: .leading, spacing: 9) {
                     HStack {
-                        Label("LIVE VISUALIZER", systemImage: "waveform").font(.system(size: 11, weight: .bold)).tracking(1.6).foregroundStyle(.white.opacity(0.75))
+                        Label("LIVE VISUALIZER", systemImage: "waveform").font(.system(size: 10, weight: .bold)).tracking(1.3).foregroundStyle(.white.opacity(0.75))
                         Spacer()
                         Text("24 EFFECTS").font(.system(size: 9, weight: .black)).tracking(1).foregroundStyle(.mint)
                     }
-                    HStack(alignment: .center, spacing: 4) {
+                    HStack(alignment: .center, spacing: 3) {
                         ForEach(Array(audio.levels.enumerated()), id: \.offset) { item in
-                            RoundedRectangle(cornerRadius: 4)
+                            RoundedRectangle(cornerRadius: 3)
                                 .fill(LinearGradient(colors: [.cyan, vyoraAccent, .pink], startPoint: .bottom, endPoint: .top))
-                                .frame(height: max(5, min(112, 112 * item.element)))
+                                .frame(height: max(4, min(55, 55 * item.element)))
                                 .frame(maxWidth: .infinity)
                         }
                     }
-                    .frame(height: 118)
+                    .frame(height: 58)
                     .animation(.easeOut(duration: 0.12), value: audio.levels)
                     HStack {
-                        Text("点击进入 24 种动态效果").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.52))
+                        Text("点击浏览 24 种动态效果").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.52))
                         Spacer()
-                        Image(systemName: "arrow.up.right").foregroundStyle(.white.opacity(0.7))
+                        Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.7))
                     }
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 25))
         }
         .buttonStyle(.plain)
     }
 
-    private var nowPlayingCard: some View {
-        glassCard(radius: 29) {
-            VStack(spacing: 20) {
+    private func nowPlayingCard(availableHeight: CGFloat) -> some View {
+        let artworkHeight = min(max(availableHeight * 0.235, 135), 215)
+        return glassCard(radius: 26) {
+            VStack(spacing: 13) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 26)
+                    RoundedRectangle(cornerRadius: 23)
                         .fill(LinearGradient(colors: [Color(red: 0.40, green: 0.24, blue: 0.70), Color(red: 0.10, green: 0.12, blue: 0.28)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Circle().stroke(.white.opacity(0.12), lineWidth: 1).padding(25)
-                    Circle().stroke(.white.opacity(0.10), lineWidth: 1).padding(48)
-                    Image(systemName: "waveform").font(.system(size: 72, weight: .light)).foregroundStyle(.white.opacity(0.88))
-                    Image(systemName: "music.note").font(.system(size: 25, weight: .bold)).foregroundStyle(.white.opacity(0.75)).offset(y: 86)
+                    Circle().stroke(.white.opacity(0.12), lineWidth: 1).padding(22)
+                    Circle().stroke(.white.opacity(0.10), lineWidth: 1).padding(43)
+                    Image(systemName: "waveform").font(.system(size: min(artworkHeight * 0.27, 58), weight: .light)).foregroundStyle(.white.opacity(0.88))
+                    Image(systemName: "music.note").font(.system(size: 21, weight: .bold)).foregroundStyle(.white.opacity(0.75)).offset(y: artworkHeight * 0.30)
                 }
-                .frame(height: 265)
-                .clipShape(RoundedRectangle(cornerRadius: 26))
-                VStack(spacing: 7) {
-                    Text("NOW PLAYING").font(.system(size: 10, weight: .bold)).tracking(2.5).foregroundStyle(vyoraAccent)
-                    Text(audio.title).font(.system(size: 25, weight: .bold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.center)
+                .frame(height: artworkHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 23))
+                VStack(spacing: 5) {
+                    Text("NOW PLAYING").font(.system(size: 9, weight: .bold)).tracking(2.2).foregroundStyle(vyoraAccent)
+                    Text(audio.title)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.82)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                 }
-                VStack(spacing: 9) {
+                VStack(spacing: 6) {
                     Slider(value: Binding(get: { audio.currentTime }, set: { audio.seek(to: $0) }), in: 0...max(audio.duration, 0.01))
                         .tint(vyoraAccent).disabled(audio.duration <= 0)
                     HStack {
@@ -228,7 +270,7 @@ struct ContentView: View {
                         Spacer()
                         Text(audio.formatted(audio.duration))
                     }
-                    .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                    .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.58))
                 }
             }
@@ -236,79 +278,135 @@ struct ContentView: View {
     }
 
     private var playbackControls: some View {
-        HStack(spacing: 30) {
+        HStack(spacing: 0) {
+            Spacer()
             Button { audio.playPrevious() } label: {
-                Image(systemName: "backward.end.fill").font(.system(size: 25)).foregroundStyle(.white.opacity(0.9)).frame(width: 48, height: 58)
+                Image(systemName: "backward.end.fill").font(.system(size: 23)).foregroundStyle(.white.opacity(0.9)).frame(width: 58, height: 58)
             }
+            Spacer()
             Button { audio.stop() } label: {
-                Image(systemName: "stop.fill").font(.system(size: 19)).foregroundStyle(.white.opacity(0.65)).frame(width: 42, height: 58)
+                Image(systemName: "stop.fill").font(.system(size: 18)).foregroundStyle(.white.opacity(0.65)).frame(width: 48, height: 58)
             }
+            Spacer()
             Button { if audio.isPlaying { audio.pause() } else { audio.play() } } label: {
                 Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 30, weight: .bold)).foregroundStyle(.white).offset(x: audio.isPlaying ? 0 : 2)
-                    .frame(width: 82, height: 82)
+                    .font(.system(size: 29, weight: .bold)).foregroundStyle(.white).offset(x: audio.isPlaying ? 0 : 2)
+                    .frame(width: 76, height: 76)
                     .background(LinearGradient(colors: [Color(red: 0.42, green: 0.30, blue: 0.95), Color(red: 0.72, green: 0.40, blue: 0.92)], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
                     .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 1))
                     .shadow(color: .purple.opacity(0.45), radius: 18, y: 7)
             }
+            Spacer()
             Button { audio.playNext() } label: {
-                Image(systemName: "forward.end.fill").font(.system(size: 25)).foregroundStyle(.white.opacity(0.9)).frame(width: 48, height: 58)
+                Image(systemName: "forward.end.fill").font(.system(size: 23)).foregroundStyle(.white.opacity(0.9)).frame(width: 58, height: 58)
             }
+            Spacer()
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 1)
     }
 
     private var volumeCard: some View {
-        glassCard(radius: 22) {
-            VStack(spacing: 10) {
+        glassCard(radius: 20) {
+            VStack(spacing: 8) {
                 HStack {
-                    Label("音量", systemImage: "speaker.wave.2.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                    Label("音量", systemImage: "speaker.wave.2.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                     Spacer()
-                    Text("\(Int(audio.volume * 100))%").font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
+                    Text("\(Int(audio.volume * 100))%").font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.white.opacity(0.65))
                 }
                 Slider(value: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) }), in: 0...1).tint(.white.opacity(0.9))
             }
         }
     }
 
-    private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("YOUR MUSIC SPACE").font(.system(size: 11, weight: .black)).tracking(2).foregroundStyle(.white.opacity(0.58))
-                Spacer()
-                Text("\(audio.importedTracks.count) 首歌曲").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55))
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                actionTile("导入音乐", subtitle: "批量添加歌曲", icon: "plus", tint: .cyan) { showingImporter = true }
-                NavigationLink { MusicLibraryView().environmentObject(audio) } label: {
-                    actionTileLabel("音乐库", subtitle: "浏览全部歌曲", icon: "music.note.list", tint: .purple)
+    private var visualizerTab: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    VisualizerCanvas(levels: audio.levels, style: visualizerStyle, sensitivity: visualizerSensitivity, color: visualizerColor)
+                        .frame(height: 300)
+                        .frame(maxWidth: .infinity)
+                        .padding(14)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+                        .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.13), lineWidth: 1))
+                    VStack(spacing: 15) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("选择可视化效果").font(.headline).foregroundStyle(.white)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                                ForEach(VisualizerStyle.allCases) { item in
+                                    Button {
+                                        visualizerStyle = item
+                                        savedVisualizerStyle = item.rawValue
+                                    } label: {
+                                        Text(item.rawValue)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(visualizerStyle == item ? .white : .white.opacity(0.75))
+                                            .frame(maxWidth: .infinity, minHeight: 43)
+                                            .background(visualizerStyle == item ? vyoraAccent.opacity(0.55) : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(visualizerStyle == item ? 0.35 : 0.10), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        ColorPicker("效果颜色", selection: $visualizerColor, supportsOpacity: false).foregroundStyle(.white)
+                        VStack(spacing: 7) {
+                            HStack {
+                                Text("灵敏度").foregroundStyle(.white)
+                                Spacer()
+                                Text(String(format: "%.1f", visualizerSensitivity)).foregroundStyle(.white.opacity(0.7)).monospacedDigit()
+                            }
+                            Slider(value: $visualizerSensitivity, in: 0.5...3.0).tint(visualizerColor)
+                        }
+                    }
+                    .padding(17)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12), lineWidth: 1))
                 }
-                actionTile("均衡器", subtitle: "五段声音调节", icon: "slider.horizontal.3", tint: .pink) { showingEQ = true }
-                actionTile("可视化", subtitle: "24 种动态效果", icon: "sparkles", tint: .mint) { showingVisualizer = true }
-                actionTile("设置", subtitle: "外观与播放偏好", icon: "gearshape.fill", tint: .orange) { showingSettings = true }
-                actionTile("关于 VYORA", subtitle: "版本与开发者", icon: "info.circle", tint: .blue) { showingAbout = true }
+                .padding(16)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
             }
+            .background(Color.black.opacity(0.12))
+            .navigationTitle("可视化效果")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    private func actionTileLabel(_ title: String, subtitle: String, icon: String, tint: Color) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 21, weight: .semibold)).foregroundStyle(tint)
-                .frame(width: 46, height: 46).background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                Text(subtitle).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+    private var equalizerTab: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 20) {
+                    Toggle("启用均衡器", isOn: Binding(get: { audio.eqEnabled }, set: { audio.setEQEnabled($0) }))
+                        .tint(.purple)
+                        .padding(16)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    ForEach(0..<5, id: \.self) { index in
+                        VStack(spacing: 10) {
+                            HStack {
+                                Text(frequencies[index])
+                                Spacer()
+                                Text("\(Int(eqGains[index])) dB").monospacedDigit()
+                            }
+                            .foregroundStyle(.white)
+                            Slider(value: $eqGains[index], in: -12...12, step: 1).tint(.purple)
+                                .onChange(of: eqGains[index]) { value in audio.setEQGain(Float(value), band: index) }
+                        }
+                        .padding(17)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.12), lineWidth: 1))
+                    }
+                    Text("调整五个频段，打造适合自己的声音。")
+                        .font(.caption).foregroundStyle(.white.opacity(0.55))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(18)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            Spacer(minLength: 0)
+            .background(Color.black.opacity(0.12))
+            .navigationTitle("五段均衡器")
+            .navigationBarTitleDisplayMode(.inline)
         }
-        .padding(13).frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(.white.opacity(0.13), lineWidth: 1))
-    }
-
-    private func actionTile(_ title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionTileLabel(title, subtitle: subtitle, icon: icon, tint: tint) }
-            .buttonStyle(.plain).disabled(isImporting)
     }
 
     private func handleImport(_ urls: [URL]) {
@@ -330,29 +428,9 @@ struct ContentView: View {
         }
     }
 
-    private var equalizerView: some View {
-        NavigationStack {
-            VStack(spacing: 27) {
-                Toggle("启用均衡器", isOn: Binding(get: { audio.eqEnabled }, set: { audio.setEQEnabled($0) })).tint(.purple)
-                ForEach(0..<5, id: \.self) { index in
-                    VStack(spacing: 9) {
-                        HStack { Text(frequencies[index]); Spacer(); Text("\(Int(eqGains[index])) dB") }
-                            .foregroundStyle(.white)
-                        Slider(value: $eqGains[index], in: -12...12, step: 1).tint(.purple)
-                            .onChange(of: eqGains[index]) { value in audio.setEQGain(Float(value), band: index) }
-                    }
-                }
-                Spacer()
-            }
-            .padding(24).background(Color(red: 0.055, green: 0.045, blue: 0.10).ignoresSafeArea())
-            .navigationTitle("五段均衡器").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("完成") { showingEQ = false } } }
-        }
-    }
-
     private var settingsView: some View {
         NavigationStack {
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
                     settingsSection("播放模式", icon: "repeat") {
                         Picker("播放模式", selection: $audio.playbackMode) {
@@ -416,11 +494,12 @@ struct ContentView: View {
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.red)
                     .frame(maxWidth: .infinity).padding(.top, 5)
                 }
-                .padding(20)
+                .padding(18)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
             }
-            .background(Color(red: 0.055, green: 0.045, blue: 0.10).ignoresSafeArea())
+            .background(Color.black.opacity(0.12))
             .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("完成") { showingSettings = false } } }
         }
     }
 
@@ -504,68 +583,70 @@ struct MusicLibraryView: View {
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.10, green: 0.055, blue: 0.23), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-            VStack(spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("YOUR COLLECTION").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.5))
-                        Text("\(audio.importedTracks.count) 首歌曲").font(.title2.bold()).foregroundStyle(.white)
-                    }
-                    Spacer()
-                    Button { audio.refreshLibrary() } label: {
-                        Image(systemName: "arrow.clockwise").foregroundStyle(.white).padding(13).background(.ultraThinMaterial, in: Circle())
-                    }
-                }
-                .padding(.horizontal)
-                if audio.importedTracks.isEmpty {
-                    Spacer()
-                    Image(systemName: "music.note.list").font(.system(size: 54)).foregroundStyle(.white.opacity(0.35))
-                    Text("音乐库还是空的").font(.headline).foregroundStyle(.white)
-                    Text("返回首页，点击「导入音乐」添加歌曲。").font(.caption).foregroundStyle(.white.opacity(0.55))
-                    Spacer()
-                } else {
-                    List {
-                        ForEach(filteredTracks) { track in
-                            Button { audio.playTrack(track) } label: {
-                                HStack(spacing: 13) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 13)
-                                            .fill(LinearGradient(colors: [.purple.opacity(0.8), .blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                            .frame(width: 52, height: 52)
-                                        Image(systemName: audio.currentURL == track.fileURL && audio.isPlaying ? "waveform" : "music.note")
-                                            .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-                                    }
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(track.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                                        Text(audio.formatted(track.duration)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                                    }
-                                    Spacer()
-                                    if audio.currentURL == track.fileURL {
-                                        Image(systemName: audio.isPlaying ? "speaker.wave.2.fill" : "pause.circle").foregroundStyle(vyoraAccent)
-                                    }
-                                }
-                                .padding(.vertical, 5)
-                            }
-                            .listRowBackground(Color.white.opacity(0.055))
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    trackToDelete = track
-                                    showingDeleteConfirmation = true
-                                } label: { Label("删除", systemImage: "trash") }
-                            }
+        NavigationStack {
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.10, green: 0.055, blue: 0.23), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("YOUR COLLECTION").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.5))
+                            Text("\(audio.importedTracks.count) 首歌曲").font(.title2.bold()).foregroundStyle(.white)
+                        }
+                        Spacer()
+                        Button { audio.refreshLibrary() } label: {
+                            Image(systemName: "arrow.clockwise").foregroundStyle(.white).padding(13).background(.ultraThinMaterial, in: Circle())
                         }
                     }
-                    .scrollContentBackground(.hidden).searchable(text: $searchText, prompt: "搜索歌曲").listStyle(.plain)
+                    .padding(.horizontal)
+                    if audio.importedTracks.isEmpty {
+                        Spacer()
+                        Image(systemName: "music.note.list").font(.system(size: 54)).foregroundStyle(.white.opacity(0.35))
+                        Text("音乐库还是空的").font(.headline).foregroundStyle(.white)
+                        Text("点击下方「播放」页面的导入音乐添加歌曲。").font(.caption).foregroundStyle(.white.opacity(0.55))
+                        Spacer()
+                    } else {
+                        List {
+                            ForEach(filteredTracks) { track in
+                                Button { audio.playTrack(track) } label: {
+                                    HStack(spacing: 13) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 13)
+                                                .fill(LinearGradient(colors: [.purple.opacity(0.8), .blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                                .frame(width: 52, height: 52)
+                                            Image(systemName: audio.currentURL == track.fileURL && audio.isPlaying ? "waveform" : "music.note")
+                                                .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
+                                        }
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(track.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                                            Text(audio.formatted(track.duration)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                                        }
+                                        Spacer()
+                                        if audio.currentURL == track.fileURL {
+                                            Image(systemName: audio.isPlaying ? "speaker.wave.2.fill" : "pause.circle").foregroundStyle(vyoraAccent)
+                                        }
+                                    }
+                                    .padding(.vertical, 5)
+                                }
+                                .listRowBackground(Color.white.opacity(0.055))
+                                .swipeActions {
+                                    Button(role: .destructive) {
+                                        trackToDelete = track
+                                        showingDeleteConfirmation = true
+                                    } label: { Label("删除", systemImage: "trash") }
+                                }
+                            }
+                        }
+                        .scrollContentBackground(.hidden).searchable(text: $searchText, prompt: "搜索歌曲").listStyle(.plain)
+                    }
                 }
+                .padding(.top, 12)
             }
-            .padding(.top, 12)
+            .navigationTitle("音乐库").navigationBarTitleDisplayMode(.inline)
+            .confirmationDialog("确定删除这首歌曲？", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
+                Button("删除歌曲", role: .destructive) { if let trackToDelete { audio.deleteTrack(trackToDelete) } }
+                Button("取消", role: .cancel) { }
+            } message: { Text("删除后会从 VYORA 的本地音乐库移除该文件。") }
         }
-        .navigationTitle("VYORA 音乐库").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("确定删除这首歌曲？", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
-            Button("删除歌曲", role: .destructive) { if let trackToDelete { audio.deleteTrack(trackToDelete) } }
-            Button("取消", role: .cancel) { }
-        } message: { Text("删除后会从 VYORA 的本地音乐库移除该文件。") }
     }
 }
 
@@ -578,8 +659,6 @@ struct VisualizerFullScreenView: View {
     @State private var sensitivity: Double = 1.5
     @State private var visualColor: Color = .cyan
     @State private var showSettings = true
-
-    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
         ZStack {
@@ -628,9 +707,7 @@ struct VisualizerFullScreenView: View {
             }
             .padding(.top, 20)
         }
-        .onAppear {
-            style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum
-        }
+        .onAppear { style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum }
         .preferredColorScheme(.dark)
     }
 }
@@ -650,11 +727,6 @@ private struct VisualizerCanvas: View {
 
             func value(_ index: Int) -> CGFloat {
                 min(1.0, max(0.025, values[index % count] * scale))
-            }
-            func point(_ index: Int, radius: CGFloat, offset: CGFloat = 0) -> CGPoint {
-                let angle = Double(index) / Double(count) * 2 * Double.pi
-                let r = radius + value(index) * offset
-                return CGPoint(x: size.width / 2 + cos(angle) * r, y: size.height / 2 + sin(angle) * r)
             }
             func drawBars(mirrored: Bool, rainbow: Bool, threeD: Bool) {
                 let gap: CGFloat = 3
@@ -839,7 +911,7 @@ private struct VisualizerCanvas: View {
     }
 }
 
-// MARK: Native document picker - keep verified asCopy behavior
+// MARK: Native document picker - preserve verified asCopy behavior
 struct AudioDocumentPicker: UIViewControllerRepresentable {
     let onPick: ([URL]) -> Void
     let onCancel: () -> Void
