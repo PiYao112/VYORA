@@ -1,7 +1,7 @@
 
 name: Build Avee Player iOS
 
-'on':
+on:
   workflow_dispatch:
   push:
     branches:
@@ -10,6 +10,7 @@ name: Build Avee Player iOS
 jobs:
   build:
     runs-on: macos-15
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -20,7 +21,7 @@ jobs:
       - name: Check project files
         run: |
           pwd
-          find . -name "*.xcodeproj" -o -name "*.xcworkspace"
+          find . \( -name "*.xcodeproj" -o -name "*.xcworkspace" \)
 
       - name: Build iOS app
         run: |
@@ -32,3 +33,7 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Check build output
+        run: |
+          ls -la build/Build/Products/Release-iphoneos/
