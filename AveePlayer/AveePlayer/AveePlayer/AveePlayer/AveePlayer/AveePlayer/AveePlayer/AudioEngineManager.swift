@@ -1,566 +1,629 @@
 
+import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
+import AVFoundation
 
-struct ContentView: View {
+@MainActor
+final class AudioEngineManager: ObservableObject {
 
-    @EnvironmentObject private var audio: AudioEngineManager
+    // MARK: - 音乐状态
 
-    @State private var showingImporter = false
-    @State private var showingEQ = false
-    @State private var showingAbout = false
-    @State private var showingMessage = false
-    @State private var statusMessage = ""
-    @State private var isImporting = false
+    @Published private(set) var currentURL: URL?
+    @Published private(set) var title = "尚未选择音乐"
+    @Published private(set) var isPlaying = false
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var currentTime: Double = 0
 
-    @State private var eqGains: [Double] = [
-        0, 0, 0, 0, 0
+    @Published var volume: Float = 1.0
+
+    @Published private(set) var levels: [CGFloat] =
+        Array(repeating: 0.05, count: 32)
+
+    // MARK: - 均衡器状态
+
+    @Published private(set) var eqEnabled = false
+
+    private let frequencies: [Float] = [
+        60, 250, 1000, 4000, 12000
     ]
 
-    private let frequencies = [
-        "60 Hz",
-        "250 Hz",
-        "1 kHz",
-        "4 kHz",
-        "12 kHz"
-    ]
+    private var eqGains: [Float] =
+        [0, 0, 0, 0, 0]
 
-    var body: some View {
+    // MARK: - 音频引擎
 
-        NavigationStack {
+    private let engine = AVAudioEngine()
+    private let playerNode = AVAudioPlayerNode()
+    private let eqNode = AVAudioUnitEQ(numberOfBands: 5)
 
-            ZStack {
+    private var audioFile: AVAudioFile?
 
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.035, green: 0.04, blue: 0.12),
-                        Color(red: 0.09, green: 0.045, blue: 0.20),
-                        Color.black
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+    private var isScheduled = false
 
-                ScrollView {
+    private var playbackStartDate: Date?
+    private var playbackStartOffset: Double = 0
 
-                    VStack(spacing: 22) {
+    private var progressTask: Task<Void, Never>?
 
-                        header
+    // MARK: - 初始化
 
-                        visualizer
+    init() {
 
-                        trackCard
+        engine.attach(playerNode)
+        engine.attach(eqNode)
 
-                        playbackControls
+        engine.connect(
+            playerNode,
+            to: eqNode,
+            format: nil
+        )
 
-                        volumeControl
+        engine.connect(
+            eqNode,
+            to: engine.mainMixerNode,
+            format: nil
+        )
 
-                        toolsGrid
+        configureEqualizer()
 
-                    }
-                    .padding()
-                }
-            }
-            .navigationBarHidden(true)
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.audio, .mp3],
-                allowsMultipleSelection: true
-            ) { result in
-                handleImport(result)
-            }
-            .alert(
-                "提示",
-                isPresented: $showingMessage
-            ) {
-                Button("确定", role: .cancel) { }
-            } message: {
-                Text(statusMessage)
-            }
-            .sheet(isPresented: $showingEQ) {
-                equalizerView
-            }
-            .sheet(isPresented: $showingAbout) {
-                aboutView
-            }
-            .overlay {
-                if isImporting {
-                    ZStack {
-                        Color.black.opacity(0.65)
-                            .ignoresSafeArea()
+        engine.mainMixerNode.installTap(
+            onBus: 0,
+            bufferSize: 1024,
+            format: nil
+        ) { [weak self] buffer, _ in
 
-                        VStack(spacing: 15) {
-                            ProgressView()
-                                .tint(.white)
-                                .scaleEffect(1.4)
-
-                            Text("正在导入音乐...")
-                                .foregroundColor(.white)
-                        }
-                        .padding(30)
-                        .background(.ultraThinMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                    }
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    // MARK: - 顶部
-
-    private var header: some View {
-
-        HStack {
-
-            VStack(alignment: .leading, spacing: 5) {
-
-                Text("AVEE PLAYER")
-                    .font(.system(size: 27, weight: .black))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.cyan, .purple, .pink],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-
-                Text("MUSIC EXPERIENCE")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(4)
-                    .foregroundColor(.gray)
+            guard
+                let channelData = buffer.floatChannelData
+            else {
+                return
             }
 
-            Spacer()
+            let frameCount = Int(buffer.frameLength)
+            let channelCount = Int(buffer.format.channelCount)
 
-            Button {
-                showingAbout = true
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 25))
-                    .foregroundColor(.white)
+            guard frameCount > 0, channelCount > 0 else {
+                return
             }
-        }
-    }
 
-    // MARK: - 频谱
+            let barCount = 32
 
-    private var visualizer: some View {
+            var bars: [CGFloat] = []
 
-        HStack(alignment: .center, spacing: 5) {
+            for index in 0..<barCount {
 
-            ForEach(
-                Array(audio.levels.enumerated()),
-                id: \.offset
-            ) { _, level in
-
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                .cyan,
-                                .purple,
-                                .pink
-                            ],
-                            startPoint: .bottom,
-                            endPoint: .top
-                        )
-                    )
-                    .frame(height: max(8, 130 * level))
-            }
-        }
-        .frame(height: 140)
-        .padding()
-        .background(Color.white.opacity(0.045))
-        .clipShape(RoundedRectangle(cornerRadius: 22))
-    }
-
-    // MARK: - 音乐信息
-
-    private var trackCard: some View {
-
-        VStack(spacing: 14) {
-
-            Image(systemName: "waveform")
-                .font(.system(size: 45))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [.cyan, .purple],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                let start = index * frameCount / barCount
+                let end = max(
+                    start + 1,
+                    (index + 1) * frameCount / barCount
                 )
 
-            Text(audio.title)
-                .font(.system(size: 19, weight: .bold))
-                .foregroundColor(.white)
-                .lineLimit(2)
+                var energy: Double = 0
+                var count = 0
 
-            HStack {
-                Text(audio.formatted(audio.currentTime))
+                for frame in start..<min(end, frameCount) {
 
-                Spacer()
+                    for channel in 0..<channelCount {
 
-                Text(audio.formatted(audio.duration))
-            }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(.gray)
+                        let sample = Double(
+                            channelData[channel][frame]
+                        )
 
-            Slider(
-                value: Binding(
-                    get: {
-                        audio.currentTime
-                    },
-                    set: {
-                        audio.seek(to: $0)
+                        energy += sample * sample
+                        count += 1
                     }
-                ),
-                in: 0...max(audio.duration, 0.01)
+                }
+
+                let rms = count > 0
+                    ? sqrt(energy / Double(count))
+                    : 0
+
+                let level = min(
+                    1.0,
+                    max(0.03, rms * 5.0)
+                )
+
+                bars.append(CGFloat(level))
+            }
+
+            Task { @MainActor [weak self] in
+                self?.levels = bars
+            }
+        }
+
+        configureAudioSession()
+
+        try? engine.start()
+
+        startProgressTimer()
+    }
+
+    deinit {
+        progressTask?.cancel()
+    }
+
+    // MARK: - 音频会话
+
+    private func configureAudioSession() {
+
+        let session = AVAudioSession.sharedInstance()
+
+        do {
+
+            try session.setCategory(
+                .playback,
+                mode: .default,
+                options: []
             )
-            .tint(.cyan)
+
+            try session.setActive(true)
+
+        } catch {
+
+            print(
+                "Audio Session Error: \(error.localizedDescription)"
+            )
         }
-        .padding(20)
-        .background(Color.white.opacity(0.055))
-        .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
-    // MARK: - 播放控制
+    // MARK: - 启动引擎
 
-    private var playbackControls: some View {
+    private func ensureEngineRunning() throws {
 
-        HStack(spacing: 35) {
+        if !engine.isRunning {
 
-            Button {
-                audio.stop()
-            } label: {
-                Image(systemName: "stop.fill")
-                    .font(.system(size: 23))
-                    .foregroundColor(.white)
-            }
+            try engine.start()
+        }
+    }
 
-            Button {
-                if audio.isPlaying {
-                    audio.pause()
-                } else {
-                    audio.play()
-                }
-            } label: {
+    // MARK: - 音乐导入
 
-                Image(
-                    systemName: audio.isPlaying
-                    ? "pause.fill"
-                    : "play.fill"
-                )
-                .font(.system(size: 30, weight: .bold))
-                .foregroundColor(.white)
-                .frame(width: 75, height: 75)
-                .background(
-                    LinearGradient(
-                        colors: [.cyan, .purple],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .clipShape(Circle())
+    func importAudio(_ url: URL) async throws {
+
+        let hasAccess =
+            url.startAccessingSecurityScopedResource()
+
+        defer {
+
+            if hasAccess {
+                url.stopAccessingSecurityScopedResource()
             }
         }
-        .padding(.vertical, 5)
+
+        let fileManager = FileManager.default
+
+        let documentsURL =
+            fileManager.urls(
+                for: .documentDirectory,
+                in: .userDomainMask
+            )[0]
+
+        let musicFolder = documentsURL.appendingPathComponent(
+            "ImportedMusic",
+            isDirectory: true
+        )
+
+        if !fileManager.fileExists(
+            atPath: musicFolder.path
+        ) {
+
+            try fileManager.createDirectory(
+                at: musicFolder,
+                withIntermediateDirectories: true
+            )
+        }
+
+        guard fileManager.fileExists(
+            atPath: url.path
+        ) else {
+
+            throw NSError(
+                domain: "AveePlayer",
+                code: 1001,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "找不到选择的音乐文件"
+                ]
+            )
+        }
+
+        let fileExtension = url.pathExtension
+
+        let fileName = url
+            .deletingPathExtension()
+            .lastPathComponent
+
+        var destinationURL = musicFolder.appendingPathComponent(
+            url.lastPathComponent
+        )
+
+        if fileManager.fileExists(
+            atPath: destinationURL.path
+        ) {
+
+            let uniqueName = UUID().uuidString
+
+            destinationURL = musicFolder.appendingPathComponent(
+                "\(fileName)_\(uniqueName).\(fileExtension)"
+            )
+        }
+
+        // 复制到应用沙盒，避免临时文件访问失效
+
+        try fileManager.copyItem(
+            at: url,
+            to: destinationURL
+        )
+
+        // 验证音频文件
+
+        let newAudioFile = try AVAudioFile(
+            forReading: destinationURL
+        )
+
+        guard newAudioFile.length > 0 else {
+
+            try? fileManager.removeItem(
+                at: destinationURL
+            )
+
+            throw NSError(
+                domain: "AveePlayer",
+                code: 1002,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "音乐文件为空或无法读取"
+                ]
+            )
+        }
+
+        let sampleRate =
+            newAudioFile.processingFormat.sampleRate
+
+        guard sampleRate > 0 else {
+
+            throw NSError(
+                domain: "AveePlayer",
+                code: 1003,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "音乐采样率无效"
+                ]
+            )
+        }
+
+        // 停止旧音乐
+
+        playerNode.stop()
+
+        isPlaying = false
+        isScheduled = false
+
+        playbackStartDate = nil
+        playbackStartOffset = 0
+        currentTime = 0
+
+        // 设置新音乐
+
+        audioFile = newAudioFile
+        currentURL = destinationURL
+
+        title = destinationURL
+            .deletingPathExtension()
+            .lastPathComponent
+
+        duration =
+            Double(newAudioFile.length) / sampleRate
+
+        try ensureEngineRunning()
+
+        // 准备播放
+
+        scheduleCurrentAudio(from: 0)
+    }
+
+    // MARK: - 安排播放
+
+    private func scheduleCurrentAudio(
+        from time: Double
+    ) {
+
+        guard let file = audioFile else {
+            return
+        }
+
+        let sampleRate =
+            file.processingFormat.sampleRate
+
+        guard sampleRate > 0 else {
+            return
+        }
+
+        let startFrame = AVAudioFramePosition(
+            max(0, time) * sampleRate
+        )
+
+        let remainingFrames =
+            file.length - startFrame
+
+        guard remainingFrames > 0 else {
+            return
+        }
+
+        let frameCount = AVAudioFrameCount(
+            min(
+                remainingFrames,
+                Int64(UInt32.max)
+            )
+        )
+
+        playerNode.stop()
+
+        playerNode.scheduleSegment(
+            file,
+            startingFrame: startFrame,
+            frameCount: frameCount,
+            at: nil
+        )
+
+        isScheduled = true
+    }
+
+    // MARK: - 播放
+
+    func play() {
+
+        guard audioFile != nil else {
+            return
+        }
+
+        do {
+
+            try ensureEngineRunning()
+
+        } catch {
+
+            print(
+                "Engine Start Error: \(error.localizedDescription)"
+            )
+
+            return
+        }
+
+        if isPlaying {
+            return
+        }
+
+        if currentTime >= duration {
+
+            currentTime = 0
+            playbackStartOffset = 0
+            isScheduled = false
+        }
+
+        if !isScheduled {
+
+            scheduleCurrentAudio(from: currentTime)
+        }
+
+        guard isScheduled else {
+            return
+        }
+
+        playbackStartOffset = currentTime
+        playbackStartDate = Date()
+
+        playerNode.play()
+
+        isPlaying = true
+    }
+
+    // MARK: - 暂停
+
+    func pause() {
+
+        guard isPlaying else {
+            return
+        }
+
+        refreshCurrentTime()
+
+        playerNode.pause()
+
+        playbackStartOffset = currentTime
+        playbackStartDate = nil
+
+        isPlaying = false
+    }
+
+    // MARK: - 停止
+
+    func stop() {
+
+        playerNode.stop()
+
+        isPlaying = false
+        isScheduled = false
+
+        playbackStartDate = nil
+        playbackStartOffset = 0
+
+        currentTime = 0
+
+        levels = Array(
+            repeating: 0.05,
+            count: 32
+        )
+    }
+
+    // MARK: - 拖动进度
+
+    func seek(to time: Double) {
+
+        guard audioFile != nil else {
+            return
+        }
+
+        let wasPlaying = isPlaying
+
+        let safeTime = min(
+            max(time, 0),
+            duration
+        )
+
+        playerNode.stop()
+
+        currentTime = safeTime
+        playbackStartOffset = safeTime
+
+        playbackStartDate = nil
+
+        isScheduled = false
+        isPlaying = false
+
+        if safeTime >= duration {
+            return
+        }
+
+        scheduleCurrentAudio(from: safeTime)
+
+        if wasPlaying {
+            play()
+        }
+    }
+
+    // MARK: - 当前播放时间
+
+    private func refreshCurrentTime() {
+
+        guard
+            isPlaying,
+            let startDate = playbackStartDate
+        else {
+            return
+        }
+
+        let elapsed = Date().timeIntervalSince(startDate)
+
+        currentTime = min(
+            duration,
+            playbackStartOffset + elapsed
+        )
+
+        if currentTime >= duration {
+
+            playerNode.stop()
+
+            isPlaying = false
+            isScheduled = false
+
+            playbackStartDate = nil
+            playbackStartOffset = 0
+
+            currentTime = duration
+        }
+    }
+
+    // MARK: - 进度定时更新
+
+    private func startProgressTimer() {
+
+        progressTask?.cancel()
+
+        progressTask = Task { @MainActor [weak self] in
+
+            while !Task.isCancelled {
+
+                try? await Task.sleep(
+                    nanoseconds: 100_000_000
+                )
+
+                guard let self else {
+                    break
+                }
+
+                self.refreshCurrentTime()
+            }
+        }
     }
 
     // MARK: - 音量
 
-    private var volumeControl: some View {
+    func setVolume(_ value: Float) {
 
-        VStack(alignment: .leading, spacing: 10) {
+        let safeVolume = min(
+            max(value, 0),
+            1
+        )
 
-            HStack {
-                Image(systemName: "speaker.fill")
-                Text("音量")
-                Spacer()
-                Text("\(Int(audio.volume * 100))%")
-            }
-            .foregroundColor(.white)
+        volume = safeVolume
 
-            Slider(
-                value: Binding(
-                    get: {
-                        Double(audio.volume)
-                    },
-                    set: {
-                        audio.setVolume(Float($0))
-                    }
-                ),
-                in: 0...1
-            )
-            .tint(.purple)
-        }
-        .padding()
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        playerNode.volume = safeVolume
     }
 
-    // MARK: - 功能按钮
+    // MARK: - 均衡器初始化
 
-    private var toolsGrid: some View {
+    private func configureEqualizer() {
 
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible()),
-                GridItem(.flexible())
-            ],
-            spacing: 14
-        ) {
+        for index in 0..<5 {
 
-            toolButton(
-                "导入音乐",
-                icon: "folder.fill",
-                color: .cyan
-            ) {
-                showingImporter = true
-            }
+            let band = eqNode.bands[index]
 
-            toolButton(
-                "均衡器",
-                icon: "slider.horizontal.3",
-                color: .purple
-            ) {
-                showingEQ = true
-            }
+            band.filterType = .parametric
+            band.frequency = frequencies[index]
+            band.bandwidth = 1.0
+            band.gain = 0
 
-            toolButton(
-                "停止播放",
-                icon: "stop.circle.fill",
-                color: .pink
-            ) {
-                audio.stop()
-            }
-
-            toolButton(
-                "关于软件",
-                icon: "info.circle.fill",
-                color: .blue
-            ) {
-                showingAbout = true
-            }
+            band.bypass = false
         }
+
+        eqNode.bypass = true
     }
 
-    private func toolButton(
-        _ title: String,
-        icon: String,
-        color: Color,
-        action: @escaping () -> Void
-    ) -> some View {
+    // MARK: - 启用均衡器
 
-        Button(action: action) {
+    func setEQEnabled(_ enabled: Bool) {
 
-            HStack(spacing: 10) {
+        eqEnabled = enabled
 
-                Image(systemName: icon)
-                    .font(.system(size: 20))
-
-                Text(title)
-                    .font(.system(size: 14, weight: .bold))
-            }
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 19)
-            .background(color.opacity(0.20))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(color.opacity(0.5), lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-        }
-        .disabled(isImporting)
+        eqNode.bypass = !enabled
     }
 
-    // MARK: - 导入处理
+    // MARK: - 设置均衡器频段
 
-    private func handleImport(
-        _ result: Result<[URL], Error>
+    func setEQGain(
+        _ gain: Float,
+        band index: Int
     ) {
 
-        switch result {
-
-        case .success(let urls):
-
-            guard !urls.isEmpty else {
-                return
-            }
-
-            isImporting = true
-
-            Task { @MainActor in
-
-                var successCount = 0
-                var failedFiles: [String] = []
-
-                for url in urls {
-
-                    do {
-                        try await audio.importAudio(url)
-                        successCount += 1
-
-                    } catch {
-
-                        failedFiles.append(
-                            "\(url.lastPathComponent)：\(error.localizedDescription)"
-                        )
-                    }
-                }
-
-                isImporting = false
-
-                if failedFiles.isEmpty {
-
-                    statusMessage =
-                        "成功导入 \(successCount) 首音乐！"
-
-                } else {
-
-                    statusMessage = """
-                    成功导入：\(successCount) 首
-                    导入失败：\(failedFiles.count) 首
-
-                    \(failedFiles.joined(separator: "\n"))
-                    """
-                }
-
-                showingMessage = true
-            }
-
-        case .failure(let error):
-
-            let nsError = error as NSError
-
-            if nsError.code != NSUserCancelledError {
-
-                statusMessage =
-                    "文件选择失败：\(error.localizedDescription)"
-
-                showingMessage = true
-            }
+        guard (0..<5).contains(index) else {
+            return
         }
+
+        let safeGain = min(
+            max(gain, -12),
+            12
+        )
+
+        eqGains[index] = safeGain
+
+        eqNode.bands[index].gain = safeGain
     }
 
-    // MARK: - 均衡器
+    // MARK: - 时间格式化
 
-    private var equalizerView: some View {
+    func formatted(_ time: Double) -> String {
 
-        NavigationStack {
+        let safeTime = max(0, time)
 
-            VStack(spacing: 25) {
+        let totalSeconds = Int(safeTime)
 
-                Toggle(
-                    "启用均衡器",
-                    isOn: Binding(
-                        get: {
-                            audio.eqEnabled
-                        },
-                        set: {
-                            audio.setEQEnabled($0)
-                        }
-                    )
-                )
-                .tint(.purple)
+        let minutes = totalSeconds / 60
+        let seconds = totalSeconds % 60
 
-                ForEach(0..<5, id: \.self) { index in
-
-                    VStack(spacing: 8) {
-
-                        HStack {
-                            Text(frequencies[index])
-                            Spacer()
-                            Text(
-                                "\(Int(eqGains[index])) dB"
-                            )
-                        }
-                        .foregroundColor(.white)
-
-                        Slider(
-                            value: $eqGains[index],
-                            in: -12...12,
-                            step: 1
-                        )
-                        .tint(.cyan)
-                        .onChange(of: eqGains[index]) { value in
-                            audio.setEQGain(
-                                Float(value),
-                                band: index
-                            )
-                        }
-                    }
-                }
-
-                Spacer()
-            }
-            .padding()
-            .navigationTitle("五段均衡器")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
-                        showingEQ = false
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 关于
-
-    private var aboutView: some View {
-
-        NavigationStack {
-
-            VStack(spacing: 18) {
-
-                Image(systemName: "waveform.circle.fill")
-                    .font(.system(size: 75))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.cyan, .purple],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-
-                Text("AVEE PLAYER")
-                    .font(.system(size: 25, weight: .black))
-                    .foregroundColor(.white)
-
-                Text("版本 1.0")
-                    .foregroundColor(.gray)
-
-                Divider()
-
-                Text("开发者")
-                    .foregroundColor(.gray)
-
-                Text("PiYao112")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(.cyan)
-
-                Text("感谢使用 Avee Player")
-                    .font(.system(size: 13))
-                    .foregroundColor(.gray)
-
-                Spacer()
-            }
-            .padding(.top, 45)
-            .frame(maxWidth: .infinity)
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle("关于")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") {
-                        showingAbout = false
-                    }
-                }
-            }
-        }
+        return String(
+            format: "%d:%02d",
+            minutes,
+            seconds
+        )
     }
 }
