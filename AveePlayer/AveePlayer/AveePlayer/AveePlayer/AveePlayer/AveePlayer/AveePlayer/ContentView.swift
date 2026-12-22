@@ -1,6 +1,6 @@
-
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 // MARK: - 可视化类型
 
@@ -28,9 +28,7 @@ struct ContentView: View {
     @State private var statusMessage = ""
     @State private var isImporting = false
 
-    @State private var eqGains: [Double] = [
-        0, 0, 0, 0, 0
-    ]
+    @State private var eqGains: [Double] = [0, 0, 0, 0, 0]
 
     private let frequencies = [
         "60 Hz",
@@ -62,15 +60,10 @@ struct ContentView: View {
                     VStack(spacing: 22) {
 
                         header
-
                         visualizer
-
                         trackCard
-
                         playbackControls
-
                         volumeControl
-
                         toolsGrid
                     }
                     .padding()
@@ -78,12 +71,18 @@ struct ContentView: View {
             }
             .navigationBarHidden(true)
 
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.audio],
-                allowsMultipleSelection: true
-            ) { result in
-                handleImport(result)
+            // 使用原生 UIDocumentPicker，选择时由系统复制文件
+            .sheet(isPresented: $showingImporter) {
+                AudioDocumentPicker(
+                    onPick: { urls in
+                        showingImporter = false
+                        handleImport(urls)
+                    },
+                    onCancel: {
+                        showingImporter = false
+                    }
+                )
+                .ignoresSafeArea()
             }
 
             .alert(
@@ -109,16 +108,12 @@ struct ContentView: View {
             }
 
             .overlay {
-
                 if isImporting {
-
                     ZStack {
-
                         Color.black.opacity(0.65)
                             .ignoresSafeArea()
 
                         VStack(spacing: 15) {
-
                             ProgressView()
                                 .tint(.white)
                                 .scaleEffect(1.4)
@@ -132,9 +127,7 @@ struct ContentView: View {
                         }
                         .padding(30)
                         .background(.ultraThinMaterial)
-                        .clipShape(
-                            RoundedRectangle(cornerRadius: 20)
-                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
                     }
                 }
             }
@@ -145,11 +138,8 @@ struct ContentView: View {
     // MARK: - 顶部
 
     private var header: some View {
-
         HStack {
-
             VStack(alignment: .leading, spacing: 5) {
-
                 Text("AVEE PLAYER")
                     .font(.system(size: 27, weight: .black))
                     .foregroundStyle(
@@ -181,42 +171,30 @@ struct ContentView: View {
     // MARK: - 首页频谱
 
     private var visualizer: some View {
-
         HStack(alignment: .center, spacing: 5) {
-
             ForEach(
                 Array(audio.levels.enumerated()),
                 id: \.offset
             ) { item in
-
                 let level = CGFloat(item.element)
 
                 RoundedRectangle(cornerRadius: 5)
                     .fill(
                         LinearGradient(
-                            colors: [
-                                .cyan,
-                                .purple,
-                                .pink
-                            ],
+                            colors: [.cyan, .purple, .pink],
                             startPoint: .bottom,
                             endPoint: .top
                         )
                     )
                     .frame(
-                        height: max(
-                            8,
-                            min(130, 130 * level)
-                        )
+                        height: max(8, min(130, 130 * level))
                     )
             }
         }
         .frame(height: 140)
         .padding()
         .background(Color.white.opacity(0.045))
-        .clipShape(
-            RoundedRectangle(cornerRadius: 22)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 22))
         .onTapGesture {
             showingVisualizer = true
         }
@@ -225,9 +203,7 @@ struct ContentView: View {
     // MARK: - 音乐信息
 
     private var trackCard: some View {
-
         VStack(spacing: 14) {
-
             Image(systemName: "waveform")
                 .font(.system(size: 45))
                 .foregroundStyle(
@@ -245,11 +221,8 @@ struct ContentView: View {
                 .multilineTextAlignment(.center)
 
             HStack {
-
                 Text(audio.formatted(audio.currentTime))
-
                 Spacer()
-
                 Text(audio.formatted(audio.duration))
             }
             .font(.system(size: 12, weight: .medium))
@@ -257,12 +230,8 @@ struct ContentView: View {
 
             Slider(
                 value: Binding(
-                    get: {
-                        audio.currentTime
-                    },
-                    set: {
-                        audio.seek(to: $0)
-                    }
+                    get: { audio.currentTime },
+                    set: { audio.seek(to: $0) }
                 ),
                 in: 0...max(audio.duration, 0.01)
             )
@@ -271,17 +240,13 @@ struct ContentView: View {
         }
         .padding(20)
         .background(Color.white.opacity(0.055))
-        .clipShape(
-            RoundedRectangle(cornerRadius: 22)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
     // MARK: - 播放控制
 
     private var playbackControls: some View {
-
         HStack(spacing: 35) {
-
             Button {
                 audio.stop()
             } label: {
@@ -291,19 +256,14 @@ struct ContentView: View {
             }
 
             Button {
-
                 if audio.isPlaying {
                     audio.pause()
                 } else {
                     audio.play()
                 }
-
             } label: {
-
                 Image(
-                    systemName: audio.isPlaying
-                    ? "pause.fill"
-                    : "play.fill"
+                    systemName: audio.isPlaying ? "pause.fill" : "play.fill"
                 )
                 .font(.system(size: 30, weight: .bold))
                 .foregroundColor(.white)
@@ -324,29 +284,19 @@ struct ContentView: View {
     // MARK: - 音量
 
     private var volumeControl: some View {
-
         VStack(alignment: .leading, spacing: 10) {
-
             HStack {
-
                 Image(systemName: "speaker.fill")
-
                 Text("音量")
-
                 Spacer()
-
                 Text("\(Int(audio.volume * 100))%")
             }
             .foregroundColor(.white)
 
             Slider(
                 value: Binding(
-                    get: {
-                        Double(audio.volume)
-                    },
-                    set: {
-                        audio.setVolume(Float($0))
-                    }
+                    get: { Double(audio.volume) },
+                    set: { audio.setVolume(Float($0)) }
                 ),
                 in: 0...1
             )
@@ -354,15 +304,12 @@ struct ContentView: View {
         }
         .padding()
         .background(Color.white.opacity(0.05))
-        .clipShape(
-            RoundedRectangle(cornerRadius: 18)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     // MARK: - 功能按钮
 
     private var toolsGrid: some View {
-
         LazyVGrid(
             columns: [
                 GridItem(.flexible()),
@@ -370,7 +317,6 @@ struct ContentView: View {
             ],
             spacing: 14
         ) {
-
             toolButton(
                 "导入音乐",
                 icon: "folder.fill",
@@ -396,14 +342,9 @@ struct ContentView: View {
                 .background(Color.orange.opacity(0.20))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16)
-                        .stroke(
-                            Color.orange.opacity(0.5),
-                            lineWidth: 1
-                        )
+                        .stroke(Color.orange.opacity(0.5), lineWidth: 1)
                 }
-                .clipShape(
-                    RoundedRectangle(cornerRadius: 16)
-                )
+                .clipShape(RoundedRectangle(cornerRadius: 16))
             }
 
             toolButton(
@@ -446,11 +387,8 @@ struct ContentView: View {
         color: Color,
         action: @escaping () -> Void
     ) -> some View {
-
         Button(action: action) {
-
             HStack(spacing: 10) {
-
                 Image(systemName: icon)
                     .font(.system(size: 20))
 
@@ -462,131 +400,81 @@ struct ContentView: View {
             .padding(.vertical, 19)
             .background(color.opacity(0.20))
             .overlay {
-
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(
-                        color.opacity(0.5),
-                        lineWidth: 1
-                    )
+                    .stroke(color.opacity(0.5), lineWidth: 1)
             }
-            .clipShape(
-                RoundedRectangle(cornerRadius: 16)
-            )
+            .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .disabled(isImporting)
     }
 
     // MARK: - 导入音乐
 
-    private func handleImport(
-        _ result: Result<[URL], Error>
-    ) {
+    private func handleImport(_ urls: [URL]) {
+        guard !urls.isEmpty else {
+            return
+        }
 
-        switch result {
+        guard !isImporting else {
+            return
+        }
 
-        case .success(let urls):
+        isImporting = true
 
-            guard !urls.isEmpty else {
-                return
-            }
+        Task { @MainActor in
+            var successCount = 0
+            var failedFiles: [String] = []
 
-            guard !isImporting else {
-                return
-            }
-
-            isImporting = true
-
-            Task { @MainActor in
-
-                var successCount = 0
-                var failedFiles: [String] = []
-
-                for url in urls {
-
-                    do {
-
-                        try await audio.importAudio(url)
-
-                        successCount += 1
-
-                    } catch {
-
-                        failedFiles.append(
-                            "\(url.lastPathComponent)：\(error.localizedDescription)"
-                        )
-                    }
+            for url in urls {
+                do {
+                    try await audio.importAudio(url)
+                    successCount += 1
+                } catch {
+                    failedFiles.append(
+                        "\(url.lastPathComponent)：\(error.localizedDescription)"
+                    )
                 }
-
-                isImporting = false
-
-                if failedFiles.isEmpty {
-
-                    statusMessage =
-                        "成功导入 \(successCount) 首音乐！"
-
-                } else {
-
-                    statusMessage = """
-                    导入完成
-
-                    成功导入：\(successCount) 首
-                    导入失败：\(failedFiles.count) 首
-
-                    \(failedFiles.joined(separator: "\n"))
-                    """
-                }
-
-                showingMessage = true
             }
 
-        case .failure(let error):
+            isImporting = false
 
-            let nsError = error as NSError
+            if failedFiles.isEmpty {
+                statusMessage = "成功导入 \(successCount) 首音乐！"
+            } else {
+                statusMessage = """
+                导入完成
 
-            if nsError.code != NSUserCancelledError {
+                成功导入：\(successCount) 首
+                导入失败：\(failedFiles.count) 首
 
-                statusMessage =
-                    "文件选择失败：\(error.localizedDescription)"
-
-                showingMessage = true
+                \(failedFiles.joined(separator: "\n"))
+                """
             }
+
+            showingMessage = true
         }
     }
 
     // MARK: - 均衡器
 
     private var equalizerView: some View {
-
         NavigationStack {
-
             VStack(spacing: 25) {
-
                 Toggle(
                     "启用均衡器",
                     isOn: Binding(
-                        get: {
-                            audio.eqEnabled
-                        },
-                        set: {
-                            audio.setEQEnabled($0)
-                        }
+                        get: { audio.eqEnabled },
+                        set: { audio.setEQEnabled($0) }
                     )
                 )
                 .tint(.purple)
 
                 ForEach(0..<5, id: \.self) { index in
-
                     VStack(spacing: 8) {
-
                         HStack {
-
                             Text(frequencies[index])
-
                             Spacer()
-
-                            Text(
-                                "\(Int(eqGains[index])) dB"
-                            )
+                            Text("\(Int(eqGains[index])) dB")
                         }
                         .foregroundColor(.white)
 
@@ -596,10 +484,7 @@ struct ContentView: View {
                             step: 1
                         )
                         .tint(.cyan)
-                        .onChange(
-                            of: eqGains[index]
-                        ) { value in
-
+                        .onChange(of: eqGains[index]) { value in
                             audio.setEQGain(
                                 Float(value),
                                 band: index
@@ -614,9 +499,7 @@ struct ContentView: View {
             .navigationTitle("五段均衡器")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-
                 ToolbarItem(placement: .topBarTrailing) {
-
                     Button("完成") {
                         showingEQ = false
                     }
@@ -628,11 +511,8 @@ struct ContentView: View {
     // MARK: - 关于
 
     private var aboutView: some View {
-
         NavigationStack {
-
             VStack(spacing: 18) {
-
                 Image(systemName: "waveform.circle.fill")
                     .font(.system(size: 75))
                     .foregroundStyle(
@@ -667,15 +547,11 @@ struct ContentView: View {
             }
             .padding(.top, 45)
             .frame(maxWidth: .infinity)
-            .background(
-                Color.black.ignoresSafeArea()
-            )
+            .background(Color.black.ignoresSafeArea())
             .navigationTitle("关于")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-
                 ToolbarItem(placement: .topBarTrailing) {
-
                     Button("关闭") {
                         showingAbout = false
                     }
@@ -692,11 +568,8 @@ struct MusicLibraryView: View {
     @EnvironmentObject private var audio: AudioEngineManager
 
     var body: some View {
-
         NavigationStack {
-
             VStack(spacing: 20) {
-
                 Image(systemName: "music.note.list")
                     .font(.system(size: 55))
                     .foregroundColor(.cyan)
@@ -713,22 +586,16 @@ struct MusicLibraryView: View {
                 .foregroundColor(.secondary)
 
                 if audio.currentURL != nil {
-
                     Button {
-
                         if audio.isPlaying {
                             audio.pause()
                         } else {
                             audio.play()
                         }
-
                     } label: {
-
                         Label(
                             audio.isPlaying ? "暂停" : "播放",
-                            systemImage: audio.isPlaying
-                            ? "pause.fill"
-                            : "play.fill"
+                            systemImage: audio.isPlaying ? "pause.fill" : "play.fill"
                         )
                     }
                     .buttonStyle(.borderedProminent)
@@ -755,18 +622,13 @@ struct VisualizerFullScreenView: View {
     @State private var showSettings = true
 
     var body: some View {
-
         ZStack {
-
             Color.black
                 .ignoresSafeArea()
 
             VStack(spacing: 20) {
-
                 HStack {
-
                     VStack(alignment: .leading, spacing: 5) {
-
                         Text("AVEE VISUALIZER")
                             .font(.system(size: 21, weight: .black))
                             .foregroundColor(.white)
@@ -791,18 +653,13 @@ struct VisualizerFullScreenView: View {
                 Spacer()
 
                 Group {
-
                     switch style {
-
                     case .spectrum:
                         spectrumView
-
                     case .circle:
                         circleView
-
                     case .waveform:
                         waveformView
-
                     case .particles:
                         particlesView
                     }
@@ -814,18 +671,12 @@ struct VisualizerFullScreenView: View {
                 Spacer()
 
                 if showSettings {
-
                     VStack(spacing: 15) {
-
                         Picker(
                             "可视化效果",
                             selection: $style
                         ) {
-
-                            ForEach(
-                                VisualizerStyle.allCases
-                            ) { item in
-
+                            ForEach(VisualizerStyle.allCases) { item in
                                 Text(item.rawValue)
                                     .tag(item)
                             }
@@ -841,7 +692,6 @@ struct VisualizerFullScreenView: View {
                         .foregroundColor(.white)
 
                         HStack {
-
                             Text("灵敏度")
                                 .foregroundColor(.white)
 
@@ -852,41 +702,28 @@ struct VisualizerFullScreenView: View {
                             .tint(visualColor)
 
                             Text(
-                                String(
-                                    format: "%.1f",
-                                    sensitivity
-                                )
+                                String(format: "%.1f", sensitivity)
                             )
                             .foregroundColor(.white)
                             .frame(width: 35)
                         }
                     }
                     .padding()
-                    .background(
-                        Color.white.opacity(0.08)
-                    )
-                    .clipShape(
-                        RoundedRectangle(cornerRadius: 18)
-                    )
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
                     .padding(.horizontal)
                 }
 
                 HStack(spacing: 35) {
-
                     Button {
-
                         if audio.isPlaying {
                             audio.pause()
                         } else {
                             audio.play()
                         }
-
                     } label: {
-
                         Image(
-                            systemName: audio.isPlaying
-                            ? "pause.fill"
-                            : "play.fill"
+                            systemName: audio.isPlaying ? "pause.fill" : "play.fill"
                         )
                         .font(.system(size: 27))
                         .foregroundColor(.white)
@@ -918,24 +755,17 @@ struct VisualizerFullScreenView: View {
     // MARK: 音频频谱
 
     private var spectrumView: some View {
-
         HStack(alignment: .center, spacing: 5) {
-
             ForEach(
                 Array(audio.levels.enumerated()),
                 id: \.offset
             ) { item in
-
                 let level = CGFloat(item.element)
 
                 RoundedRectangle(cornerRadius: 5)
                     .fill(
                         LinearGradient(
-                            colors: [
-                                visualColor,
-                                .purple,
-                                .pink
-                            ],
+                            colors: [visualColor, .purple, .pink],
                             startPoint: .bottom,
                             endPoint: .top
                         )
@@ -943,27 +773,19 @@ struct VisualizerFullScreenView: View {
                     .frame(
                         height: max(
                             5,
-                            min(
-                                260,
-                                level * 220 * CGFloat(sensitivity)
-                            )
+                            min(260, level * 220 * CGFloat(sensitivity))
                         )
                     )
             }
         }
         .frame(height: 260)
-        .animation(
-            .easeOut(duration: 0.12),
-            value: audio.levels
-        )
+        .animation(.easeOut(duration: 0.12), value: audio.levels)
     }
 
     // MARK: 圆形频谱
 
     private var circleView: some View {
-
         GeometryReader { geometry in
-
             let center = CGPoint(
                 x: geometry.size.width / 2,
                 y: geometry.size.height / 2
@@ -975,11 +797,9 @@ struct VisualizerFullScreenView: View {
             ) * 0.24
 
             Canvas { context, size in
-
                 let count = max(audio.levels.count, 1)
 
                 for index in 0..<count {
-
                     let value: CGFloat =
                         index < audio.levels.count
                         ? CGFloat(audio.levels[index])
@@ -998,21 +818,16 @@ struct VisualizerFullScreenView: View {
                     )
 
                     let start = CGPoint(
-                        x: center.x +
-                        inner * CGFloat(cos(angle)),
-                        y: center.y +
-                        inner * CGFloat(sin(angle))
+                        x: center.x + inner * CGFloat(cos(angle)),
+                        y: center.y + inner * CGFloat(sin(angle))
                     )
 
                     let end = CGPoint(
-                        x: center.x +
-                        outer * CGFloat(cos(angle)),
-                        y: center.y +
-                        outer * CGFloat(sin(angle))
+                        x: center.x + outer * CGFloat(cos(angle)),
+                        y: center.y + outer * CGFloat(sin(angle))
                     )
 
                     var path = Path()
-
                     path.move(to: start)
                     path.addLine(to: end)
 
@@ -1035,9 +850,7 @@ struct VisualizerFullScreenView: View {
 
                 context.stroke(
                     Path(ellipseIn: circleRect),
-                    with: .color(
-                        visualColor.opacity(0.6)
-                    ),
+                    with: .color(visualColor.opacity(0.6)),
                     lineWidth: 2
                 )
             }
@@ -1047,11 +860,8 @@ struct VisualizerFullScreenView: View {
     // MARK: 音频波形
 
     private var waveformView: some View {
-
         GeometryReader { geometry in
-
             Canvas { context, size in
-
                 let values = audio.levels
 
                 guard values.count > 1 else {
@@ -1061,31 +871,22 @@ struct VisualizerFullScreenView: View {
                 var upperPath = Path()
 
                 for index in values.indices {
-
                     let x = CGFloat(index) /
                         CGFloat(values.count - 1) *
                         size.width
 
                     let value = min(
                         1,
-                        CGFloat(values[index]) *
-                        CGFloat(sensitivity)
+                        CGFloat(values[index]) * CGFloat(sensitivity)
                     )
 
                     let y = size.height / 2 -
                         value * size.height * 0.45
 
                     if index == 0 {
-
-                        upperPath.move(
-                            to: CGPoint(x: x, y: y)
-                        )
-
+                        upperPath.move(to: CGPoint(x: x, y: y))
                     } else {
-
-                        upperPath.addLine(
-                            to: CGPoint(x: x, y: y)
-                        )
+                        upperPath.addLine(to: CGPoint(x: x, y: y))
                     }
                 }
 
@@ -1102,31 +903,22 @@ struct VisualizerFullScreenView: View {
                 var lowerPath = Path()
 
                 for index in values.indices {
-
                     let x = CGFloat(index) /
                         CGFloat(values.count - 1) *
                         size.width
 
                     let value = min(
                         1,
-                        CGFloat(values[index]) *
-                        CGFloat(sensitivity)
+                        CGFloat(values[index]) * CGFloat(sensitivity)
                     )
 
                     let y = size.height / 2 +
                         value * size.height * 0.45
 
                     if index == 0 {
-
-                        lowerPath.move(
-                            to: CGPoint(x: x, y: y)
-                        )
-
+                        lowerPath.move(to: CGPoint(x: x, y: y))
                     } else {
-
-                        lowerPath.addLine(
-                            to: CGPoint(x: x, y: y)
-                        )
+                        lowerPath.addLine(to: CGPoint(x: x, y: y))
                     }
                 }
 
@@ -1137,20 +929,14 @@ struct VisualizerFullScreenView: View {
                 )
             }
         }
-        .animation(
-            .easeOut(duration: 0.12),
-            value: audio.levels
-        )
+        .animation(.easeOut(duration: 0.12), value: audio.levels)
     }
 
     // MARK: 粒子律动
 
     private var particlesView: some View {
-
         GeometryReader { geometry in
-
             Canvas { context, size in
-
                 let count = audio.levels.count
 
                 guard count > 0 else {
@@ -1158,10 +944,7 @@ struct VisualizerFullScreenView: View {
                 }
 
                 for index in 0..<count {
-
-                    let value = CGFloat(
-                        audio.levels[index]
-                    )
+                    let value = CGFloat(audio.levels[index])
 
                     let x = CGFloat(
                         (index * 67 + 31) % 100
@@ -1175,8 +958,7 @@ struct VisualizerFullScreenView: View {
                         3,
                         min(
                             24,
-                            value * 35 *
-                            CGFloat(sensitivity) + 3
+                            value * 35 * CGFloat(sensitivity) + 3
                         )
                     )
 
@@ -1190,17 +972,76 @@ struct VisualizerFullScreenView: View {
                     context.fill(
                         Path(ellipseIn: rect),
                         with: .color(
-                            visualColor.opacity(
-                                min(1, 0.35 + value)
-                            )
+                            visualColor.opacity(min(1, 0.35 + value))
                         )
                     )
                 }
             }
         }
-        .animation(
-            .easeOut(duration: 0.15),
-            value: audio.levels
+        .animation(.easeOut(duration: 0.15), value: audio.levels)
+    }
+}
+
+// MARK: - iOS 原生音乐文件选择器（asCopy: true）
+
+struct AudioDocumentPicker: UIViewControllerRepresentable {
+
+    let onPick: ([URL]) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            onPick: onPick,
+            onCancel: onCancel
         )
+    }
+
+    func makeUIViewController(
+        context: Context
+    ) -> UIDocumentPickerViewController {
+
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.audio],
+            asCopy: true
+        )
+
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+
+        return picker
+    }
+
+    func updateUIViewController(
+        _ uiViewController: UIDocumentPickerViewController,
+        context: Context
+    ) {
+        // 不需要动态更新选择器
+    }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+
+        private let onPick: ([URL]) -> Void
+        private let onCancel: () -> Void
+
+        init(
+            onPick: @escaping ([URL]) -> Void,
+            onCancel: @escaping () -> Void
+        ) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(
+            _ controller: UIDocumentPickerViewController,
+            didPickDocumentsAt urls: [URL]
+        ) {
+            onPick(urls)
+        }
+
+        func documentPickerWasCancelled(
+            _ controller: UIDocumentPickerViewController
+        ) {
+            onCancel()
+        }
     }
 }
