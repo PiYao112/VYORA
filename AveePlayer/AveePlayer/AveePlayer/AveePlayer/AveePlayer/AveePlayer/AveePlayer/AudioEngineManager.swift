@@ -1,65 +1,566 @@
 
-func importAudio(_ url: URL) async throws {
+import SwiftUI
+import UniformTypeIdentifiers
 
-    let fileManager = FileManager.default
+struct ContentView: View {
 
-    let hasAccess = url.startAccessingSecurityScopedResource()
+    @EnvironmentObject private var audio: AudioEngineManager
 
-    defer {
-        if hasAccess {
-            url.stopAccessingSecurityScopedResource()
+    @State private var showingImporter = false
+    @State private var showingEQ = false
+    @State private var showingAbout = false
+    @State private var showingMessage = false
+    @State private var statusMessage = ""
+    @State private var isImporting = false
+
+    @State private var eqGains: [Double] = [
+        0, 0, 0, 0, 0
+    ]
+
+    private let frequencies = [
+        "60 Hz",
+        "250 Hz",
+        "1 kHz",
+        "4 kHz",
+        "12 kHz"
+    ]
+
+    var body: some View {
+
+        NavigationStack {
+
+            ZStack {
+
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.035, green: 0.04, blue: 0.12),
+                        Color(red: 0.09, green: 0.045, blue: 0.20),
+                        Color.black
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
+
+                ScrollView {
+
+                    VStack(spacing: 22) {
+
+                        header
+
+                        visualizer
+
+                        trackCard
+
+                        playbackControls
+
+                        volumeControl
+
+                        toolsGrid
+
+                    }
+                    .padding()
+                }
+            }
+            .navigationBarHidden(true)
+            .fileImporter(
+                isPresented: $showingImporter,
+                allowedContentTypes: [.audio, .mp3],
+                allowsMultipleSelection: true
+            ) { result in
+                handleImport(result)
+            }
+            .alert(
+                "提示",
+                isPresented: $showingMessage
+            ) {
+                Button("确定", role: .cancel) { }
+            } message: {
+                Text(statusMessage)
+            }
+            .sheet(isPresented: $showingEQ) {
+                equalizerView
+            }
+            .sheet(isPresented: $showingAbout) {
+                aboutView
+            }
+            .overlay {
+                if isImporting {
+                    ZStack {
+                        Color.black.opacity(0.65)
+                            .ignoresSafeArea()
+
+                        VStack(spacing: 15) {
+                            ProgressView()
+                                .tint(.white)
+                                .scaleEffect(1.4)
+
+                            Text("正在导入音乐...")
+                                .foregroundColor(.white)
+                        }
+                        .padding(30)
+                        .background(.ultraThinMaterial)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                    }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: - 顶部
+
+    private var header: some View {
+
+        HStack {
+
+            VStack(alignment: .leading, spacing: 5) {
+
+                Text("AVEE PLAYER")
+                    .font(.system(size: 27, weight: .black))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.cyan, .purple, .pink],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+
+                Text("MUSIC EXPERIENCE")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(4)
+                    .foregroundColor(.gray)
+            }
+
+            Spacer()
+
+            Button {
+                showingAbout = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 25))
+                    .foregroundColor(.white)
+            }
         }
     }
 
-    guard fileManager.fileExists(atPath: url.path) else {
-        throw importError(1001, "找不到所选择的音乐文件。")
+    // MARK: - 频谱
+
+    private var visualizer: some View {
+
+        HStack(alignment: .center, spacing: 5) {
+
+            ForEach(
+                Array(audio.levels.enumerated()),
+                id: \.offset
+            ) { _, level in
+
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                .cyan,
+                                .purple,
+                                .pink
+                            ],
+                            startPoint: .bottom,
+                            endPoint: .top
+                        )
+                    )
+                    .frame(height: max(8, 130 * level))
+            }
+        }
+        .frame(height: 140)
+        .padding()
+        .background(Color.white.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
-    let documents = fileManager.urls(
-        for: .documentDirectory,
-        in: .userDomainMask
-    )[0]
+    // MARK: - 音乐信息
 
-    let importDirectory = documents.appendingPathComponent(
-        "ImportedAudio",
-        isDirectory: true
-    )
+    private var trackCard: some View {
 
-    try fileManager.createDirectory(
-        at: importDirectory,
-        withIntermediateDirectories: true
-    )
+        VStack(spacing: 14) {
 
-    let fileExtension = url.pathExtension.isEmpty
-        ? "m4a"
-        : url.pathExtension
+            Image(systemName: "waveform")
+                .font(.system(size: 45))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.cyan, .purple],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
 
-    let destination = importDirectory.appendingPathComponent(
-        UUID().uuidString + "." + fileExtension
-    )
+            Text(audio.title)
+                .font(.system(size: 19, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(2)
 
-    do {
-        // 在后台复制文件，避免阻塞界面
-        try await Task.detached(priority: .userInitiated) {
-            let backgroundFileManager = FileManager.default
+            HStack {
+                Text(audio.formatted(audio.currentTime))
 
-            try backgroundFileManager.copyItem(
-                at: url,
-                to: destination
+                Spacer()
+
+                Text(audio.formatted(audio.duration))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(.gray)
+
+            Slider(
+                value: Binding(
+                    get: {
+                        audio.currentTime
+                    },
+                    set: {
+                        audio.seek(to: $0)
+                    }
+                ),
+                in: 0...max(audio.duration, 0.01)
             )
-        }.value
+            .tint(.cyan)
+        }
+        .padding(20)
+        .background(Color.white.opacity(0.055))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+    }
 
-        // 复制完成后回到主线程加载
-        try load(destination)
+    // MARK: - 播放控制
 
-        title = url.deletingPathExtension().lastPathComponent
+    private var playbackControls: some View {
 
-    } catch {
-        try? fileManager.removeItem(at: destination)
+        HStack(spacing: 35) {
 
-        throw importError(
-            1003,
-            "音乐导入失败：\(error.localizedDescription)"
-        )
+            Button {
+                audio.stop()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 23))
+                    .foregroundColor(.white)
+            }
+
+            Button {
+                if audio.isPlaying {
+                    audio.pause()
+                } else {
+                    audio.play()
+                }
+            } label: {
+
+                Image(
+                    systemName: audio.isPlaying
+                    ? "pause.fill"
+                    : "play.fill"
+                )
+                .font(.system(size: 30, weight: .bold))
+                .foregroundColor(.white)
+                .frame(width: 75, height: 75)
+                .background(
+                    LinearGradient(
+                        colors: [.cyan, .purple],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .clipShape(Circle())
+            }
+        }
+        .padding(.vertical, 5)
+    }
+
+    // MARK: - 音量
+
+    private var volumeControl: some View {
+
+        VStack(alignment: .leading, spacing: 10) {
+
+            HStack {
+                Image(systemName: "speaker.fill")
+                Text("音量")
+                Spacer()
+                Text("\(Int(audio.volume * 100))%")
+            }
+            .foregroundColor(.white)
+
+            Slider(
+                value: Binding(
+                    get: {
+                        Double(audio.volume)
+                    },
+                    set: {
+                        audio.setVolume(Float($0))
+                    }
+                ),
+                in: 0...1
+            )
+            .tint(.purple)
+        }
+        .padding()
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    // MARK: - 功能按钮
+
+    private var toolsGrid: some View {
+
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible()),
+                GridItem(.flexible())
+            ],
+            spacing: 14
+        ) {
+
+            toolButton(
+                "导入音乐",
+                icon: "folder.fill",
+                color: .cyan
+            ) {
+                showingImporter = true
+            }
+
+            toolButton(
+                "均衡器",
+                icon: "slider.horizontal.3",
+                color: .purple
+            ) {
+                showingEQ = true
+            }
+
+            toolButton(
+                "停止播放",
+                icon: "stop.circle.fill",
+                color: .pink
+            ) {
+                audio.stop()
+            }
+
+            toolButton(
+                "关于软件",
+                icon: "info.circle.fill",
+                color: .blue
+            ) {
+                showingAbout = true
+            }
+        }
+    }
+
+    private func toolButton(
+        _ title: String,
+        icon: String,
+        color: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+
+        Button(action: action) {
+
+            HStack(spacing: 10) {
+
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+
+                Text(title)
+                    .font(.system(size: 14, weight: .bold))
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 19)
+            .background(color.opacity(0.20))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(color.opacity(0.5), lineWidth: 1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .disabled(isImporting)
+    }
+
+    // MARK: - 导入处理
+
+    private func handleImport(
+        _ result: Result<[URL], Error>
+    ) {
+
+        switch result {
+
+        case .success(let urls):
+
+            guard !urls.isEmpty else {
+                return
+            }
+
+            isImporting = true
+
+            Task { @MainActor in
+
+                var successCount = 0
+                var failedFiles: [String] = []
+
+                for url in urls {
+
+                    do {
+                        try await audio.importAudio(url)
+                        successCount += 1
+
+                    } catch {
+
+                        failedFiles.append(
+                            "\(url.lastPathComponent)：\(error.localizedDescription)"
+                        )
+                    }
+                }
+
+                isImporting = false
+
+                if failedFiles.isEmpty {
+
+                    statusMessage =
+                        "成功导入 \(successCount) 首音乐！"
+
+                } else {
+
+                    statusMessage = """
+                    成功导入：\(successCount) 首
+                    导入失败：\(failedFiles.count) 首
+
+                    \(failedFiles.joined(separator: "\n"))
+                    """
+                }
+
+                showingMessage = true
+            }
+
+        case .failure(let error):
+
+            let nsError = error as NSError
+
+            if nsError.code != NSUserCancelledError {
+
+                statusMessage =
+                    "文件选择失败：\(error.localizedDescription)"
+
+                showingMessage = true
+            }
+        }
+    }
+
+    // MARK: - 均衡器
+
+    private var equalizerView: some View {
+
+        NavigationStack {
+
+            VStack(spacing: 25) {
+
+                Toggle(
+                    "启用均衡器",
+                    isOn: Binding(
+                        get: {
+                            audio.eqEnabled
+                        },
+                        set: {
+                            audio.setEQEnabled($0)
+                        }
+                    )
+                )
+                .tint(.purple)
+
+                ForEach(0..<5, id: \.self) { index in
+
+                    VStack(spacing: 8) {
+
+                        HStack {
+                            Text(frequencies[index])
+                            Spacer()
+                            Text(
+                                "\(Int(eqGains[index])) dB"
+                            )
+                        }
+                        .foregroundColor(.white)
+
+                        Slider(
+                            value: $eqGains[index],
+                            in: -12...12,
+                            step: 1
+                        )
+                        .tint(.cyan)
+                        .onChange(of: eqGains[index]) { value in
+                            audio.setEQGain(
+                                Float(value),
+                                band: index
+                            )
+                        }
+                    }
+                }
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("五段均衡器")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        showingEQ = false
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 关于
+
+    private var aboutView: some View {
+
+        NavigationStack {
+
+            VStack(spacing: 18) {
+
+                Image(systemName: "waveform.circle.fill")
+                    .font(.system(size: 75))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.cyan, .purple],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                Text("AVEE PLAYER")
+                    .font(.system(size: 25, weight: .black))
+                    .foregroundColor(.white)
+
+                Text("版本 1.0")
+                    .foregroundColor(.gray)
+
+                Divider()
+
+                Text("开发者")
+                    .foregroundColor(.gray)
+
+                Text("PiYao112")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.cyan)
+
+                Text("感谢使用 Avee Player")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+
+                Spacer()
+            }
+            .padding(.top, 45)
+            .frame(maxWidth: .infinity)
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle("关于")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") {
+                        showingAbout = false
+                    }
+                }
+            }
+        }
     }
 }
