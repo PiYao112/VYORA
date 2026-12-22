@@ -1,46 +1,204 @@
+
 // !$*UTF8*$!
 {
  archiveVersion = 1;
  classes = {};
  objectVersion = 56;
  objects = {
+
 /* Begin PBXBuildFile section */
   A10000000000000000000001 /* AveePlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* AveePlayerApp.swift */; };
   A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* ContentView.swift */; };
   A10000000000000000000003 /* AudioEngineManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* AudioEngineManager.swift */; };
+  A10000000000000000000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
   B10000000000000000000001 /* AveePlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AveePlayerApp.swift; sourceTree = "<group>"; };
   B10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
   B10000000000000000000003 /* AudioEngineManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEngineManager.swift; sourceTree = "<group>"; };
   B10000000000000000000004 /* AveePlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AveePlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  B10000000000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
 /* Begin PBXGroup section */
   C10000000000000000000001 = {isa = PBXGroup; children = (C10000000000000000000002 /* AveePlayer */, C10000000000000000000003 /* Products */, ); sourceTree = "<group>"; };
-  C10000000000000000000002 /* AveePlayer */ = {isa = PBXGroup; path = "AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer"; sourceTree = "<group>"; children = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003, ); };
+
+  C10000000000000000000002 /* AveePlayer */ = {
+   isa = PBXGroup;
+   path = "AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer/AveePlayer";
+   sourceTree = "<group>";
+   children = (
+    B10000000000000000000001,
+    B10000000000000000000002,
+    B10000000000000000000003,
+    B10000000000000000000005,
+   );
+  };
+
   C10000000000000000000003 /* Products */ = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (B10000000000000000000004, ); };
 /* End PBXGroup section */
+
 /* Begin PBXNativeTarget section */
-  D10000000000000000000001 /* AveePlayer */ = {isa = PBXNativeTarget; buildConfigurationList = E10000000000000000000002; buildPhases = (F10000000000000000000001, F10000000000000000000002, ); buildRules = (); dependencies = (); name = AveePlayer; productName = AveePlayer; productReference = B10000000000000000000004; productType = "com.apple.product-type.application"; };
+  D10000000000000000000001 /* AveePlayer */ = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = E10000000000000000000002;
+   buildPhases = (
+    F10000000000000000000001,
+    F10000000000000000000002,
+    F10000000000000000000003,
+   );
+   buildRules = ();
+   dependencies = ();
+   name = AveePlayer;
+   productName = AveePlayer;
+   productReference = B10000000000000000000004;
+   productType = "com.apple.product-type.application";
+  };
 /* End PBXNativeTarget section */
+
 /* Begin PBXProject section */
-  D10000000000000000000002 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {D10000000000000000000001 = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = E10000000000000000000001; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = C10000000000000000000001; productRefGroup = C10000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (D10000000000000000000001, ); };
+  D10000000000000000000002 /* Project object */ = {
+   isa = PBXProject;
+   attributes = {
+    BuildIndependentTargetsInParallel = 1;
+    LastUpgradeCheck = 1600;
+    TargetAttributes = {
+     D10000000000000000000001 = {CreatedOnToolsVersion = 16.0; };
+    };
+   };
+   buildConfigurationList = E10000000000000000000001;
+   compatibilityVersion = "Xcode 14.0";
+   developmentRegion = en;
+   hasScannedForEncodings = 0;
+   knownRegions = (en, Base, );
+   mainGroup = C10000000000000000000001;
+   productRefGroup = C10000000000000000000003;
+   projectDirPath = "";
+   projectRoot = "";
+   targets = (D10000000000000000000001, );
+  };
 /* End PBXProject section */
+
 /* Begin PBXSourcesBuildPhase section */
-  F10000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, ); runOnlyForDeploymentPostprocessing = 0; };
+  F10000000000000000000001 /* Sources */ = {
+   isa = PBXSourcesBuildPhase;
+   buildActionMask = 2147483647;
+   files = (
+    A10000000000000000000001,
+    A10000000000000000000002,
+    A10000000000000000000003,
+   );
+   runOnlyForDeploymentPostprocessing = 0;
+  };
 /* End PBXSourcesBuildPhase section */
+
 /* Begin PBXFrameworksBuildPhase section */
-  F10000000000000000000002 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  F10000000000000000000002 /* Frameworks */ = {
+   isa = PBXFrameworksBuildPhase;
+   buildActionMask = 2147483647;
+   files = ();
+   runOnlyForDeploymentPostprocessing = 0;
+  };
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+  F10000000000000000000003 /* Resources */ = {
+   isa = PBXResourcesBuildPhase;
+   buildActionMask = 2147483647;
+   files = (
+    A10000000000000000000004,
+   );
+   runOnlyForDeploymentPostprocessing = 0;
+  };
+/* End PBXResourcesBuildPhase section */
+
 /* Begin XCBuildConfiguration section */
-  G10000000000000000000001 /* Project Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
-  G10000000000000000000002 /* Project Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Release; };
-  G10000000000000000000003 /* Target Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Avee Player"; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music"; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.example.AveePlayer; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
-  G10000000000000000000004 /* Target Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "Avee Player"; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music"; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.example.AveePlayer; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+  G10000000000000000000001 /* Project Debug */ = {
+   isa = XCBuildConfiguration;
+   buildSettings = {
+    ALWAYS_SEARCH_USER_PATHS = NO;
+    CLANG_ENABLE_MODULES = YES;
+    IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+    SDKROOT = iphoneos;
+    SWIFT_VERSION = 5.0;
+   };
+   name = Debug;
+  };
+
+  G10000000000000000000002 /* Project Release */ = {
+   isa = XCBuildConfiguration;
+   buildSettings = {
+    ALWAYS_SEARCH_USER_PATHS = NO;
+    CLANG_ENABLE_MODULES = YES;
+    IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+    SDKROOT = iphoneos;
+    SWIFT_VERSION = 5.0;
+   };
+   name = Release;
+  };
+
+  G10000000000000000000003 /* Target Debug */ = {
+   isa = XCBuildConfiguration;
+   buildSettings = {
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+    CODE_SIGN_STYLE = Automatic;
+    CURRENT_PROJECT_VERSION = 1;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_KEY_CFBundleDisplayName = "Avee Player";
+    INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+    IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+    MARKETING_VERSION = 1.0;
+    PRODUCT_BUNDLE_IDENTIFIER = com.example.AveePlayer;
+    PRODUCT_NAME = "$(TARGET_NAME)";
+    SWIFT_EMIT_LOC_STRINGS = YES;
+    SWIFT_VERSION = 5.0;
+    TARGETED_DEVICE_FAMILY = "1,2";
+   };
+   name = Debug;
+  };
+
+  G10000000000000000000004 /* Target Release */ = {
+   isa = XCBuildConfiguration;
+   buildSettings = {
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+    CODE_SIGN_STYLE = Automatic;
+    CURRENT_PROJECT_VERSION = 1;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_KEY_CFBundleDisplayName = "Avee Player";
+    INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+    IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+    MARKETING_VERSION = 1.0;
+    PRODUCT_BUNDLE_IDENTIFIER = com.example.AveePlayer;
+    PRODUCT_NAME = "$(TARGET_NAME)";
+    SWIFT_EMIT_LOC_STRINGS = YES;
+    SWIFT_VERSION = 5.0;
+    TARGETED_DEVICE_FAMILY = "1,2";
+   };
+   name = Release;
+  };
 /* End XCBuildConfiguration section */
+
 /* Begin XCConfigurationList section */
-  E10000000000000000000001 /* Project config */ = {isa = XCConfigurationList; buildConfigurations = (G10000000000000000000001, G10000000000000000000002, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-  E10000000000000000000002 /* Target config */ = {isa = XCConfigurationList; buildConfigurations = (G10000000000000000000003, G10000000000000000000004, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  E10000000000000000000001 /* Project config */ = {
+   isa = XCConfigurationList;
+   buildConfigurations = (
+    G10000000000000000000001,
+    G10000000000000000000002,
+   );
+   defaultConfigurationIsVisible = 0;
+   defaultConfigurationName = Release;
+  };
+
+  E10000000000000000000002 /* Target config */ = {
+   isa = XCConfigurationList;
+   buildConfigurations = (
+    G10000000000000000000003,
+    G10000000000000000000004,
+   );
+   defaultConfigurationIsVisible = 0;
+   defaultConfigurationName = Release;
+  };
 /* End XCConfigurationList section */
  };
  rootObject = D10000000000000000000002;
