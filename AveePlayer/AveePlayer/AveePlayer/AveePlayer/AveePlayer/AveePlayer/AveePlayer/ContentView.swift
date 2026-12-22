@@ -97,6 +97,7 @@ struct ContentView: View {
                     .tag(VYORATab.settings)
             }
             .tint(vyoraAccent)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -154,10 +155,9 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     .disabled(isImporting)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 10)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
                 .padding(.bottom, 22)
-                .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -239,7 +239,7 @@ struct ContentView: View {
     }
 
     private func nowPlayingCard(availableHeight: CGFloat) -> some View {
-        let artworkHeight = min(max(availableHeight * 0.235, 135), 215)
+        let artworkHeight = min(max(availableHeight * 0.29, 155), 285)
         return glassCard(radius: 26) {
             VStack(spacing: 13) {
                 ZStack {
@@ -323,9 +323,9 @@ struct ContentView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
                     VisualizerCanvas(levels: audio.levels, style: visualizerStyle, sensitivity: visualizerSensitivity, color: visualizerColor)
-                        .frame(height: 300)
+                        .frame(height: min(max(UIScreen.main.bounds.height * 0.36, 260), 420))
                         .frame(maxWidth: .infinity)
-                        .padding(14)
+                        .padding(12)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
                         .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.13), lineWidth: 1))
                     VStack(spacing: 15) {
@@ -363,7 +363,6 @@ struct ContentView: View {
                     .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.12), lineWidth: 1))
                 }
                 .padding(16)
-                .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
             }
             .background(Color.black.opacity(0.12))
@@ -399,8 +398,7 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.white.opacity(0.55))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(18)
-                .frame(maxWidth: 560)
+                .padding(12)
                 .frame(maxWidth: .infinity)
             }
             .background(Color.black.opacity(0.12))
@@ -494,8 +492,7 @@ struct ContentView: View {
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.red)
                     .frame(maxWidth: .infinity).padding(.top, 5)
                 }
-                .padding(18)
-                .frame(maxWidth: 620)
+                .padding(12)
                 .frame(maxWidth: .infinity)
             }
             .background(Color.black.opacity(0.12))
@@ -675,7 +672,7 @@ struct VisualizerFullScreenView: View {
                 .padding(.horizontal)
                 Spacer(minLength: 5)
                 VisualizerCanvas(levels: audio.levels, style: style, sensitivity: sensitivity, color: visualColor)
-                    .frame(maxWidth: .infinity).frame(height: 300).padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity).frame(height: min(max(UIScreen.main.bounds.height * 0.48, 300), 520)).padding(.horizontal, 8)
                 Spacer(minLength: 5)
                 if showSettings {
                     VStack(spacing: 13) {
