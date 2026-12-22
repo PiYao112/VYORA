@@ -23,19 +23,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 22) {
-                    header
-                    visualizer
-                    trackCard
-                    playbackControls
-                    progressControl
-                    volumeControl
-                    toolsGrid
-                }
-                .padding()
-            }
-            .background(
+            ZStack {
                 LinearGradient(
                     colors: [
                         Color(red: 0.04, green: 0.05, blue: 0.13),
@@ -44,64 +32,91 @@ struct ContentView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
-            )
-            .toolbar(.hidden, for: .navigationBar)
-        }
-        .buttonStyle(.plain)
+                .ignoresSafeArea()
 
-        // 文件选择器放在最外层，避免内部滚动视图影响呈现
-        .fileImporter(
-            isPresented: $showingImporter,
-            allowedContentTypes: [.audio, .mp3],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else {
-                    return
-                }
-
-                do {
-                    try audio.importAudio(url)
-                    statusMessage = "音乐导入成功：\(audio.title)"
-                } catch {
-                    statusMessage = "导入失败：\(error.localizedDescription)"
-                }
-
-                showingMessage = true
-
-            case .failure(let error):
-                let nsError = error as NSError
-
-                // 用户主动取消选择时，不显示错误
-                if nsError.code != NSUserCancelledError {
-                    statusMessage = "无法选择文件：\(error.localizedDescription)"
-                    showingMessage = true
+                ScrollView {
+                    VStack(spacing: 22) {
+                        header
+                        visualizer
+                        trackCard
+                        playbackControls
+                        progressControl
+                        volumeControl
+                        toolsGrid
+                    }
+                    .padding()
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .preferredColorScheme(.dark)
+
+        // 文件选择器
+        .fileImporter(
+            isPresented: $showingImporter,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: false
+        ) { result in
+            handleImport(result)
         }
 
+        // 均衡器
         .sheet(isPresented: $showingEQ) {
             equalizerSheet
         }
 
+        // 关于
         .sheet(isPresented: $showingAbout) {
             aboutSheet
         }
 
+        // 导入结果提示
         .alert(
-            "导入音乐",
+            "音乐导入",
             isPresented: $showingMessage
         ) {
-            Button("确定", role: .cancel) { }
+            Button("确定", role: .cancel) {}
         } message: {
             Text(statusMessage)
         }
-
-        .preferredColorScheme(.dark)
     }
 
-    // 顶部标题
+    // MARK: - 文件导入
+
+    private func openImporter() {
+        showingImporter = true
+    }
+
+    private func handleImport(
+        _ result: Result<[URL], Error>
+    ) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else {
+                return
+            }
+
+            do {
+                try audio.importAudio(url)
+                statusMessage = "导入成功：\(audio.title)"
+            } catch {
+                statusMessage = "导入失败：\(error.localizedDescription)"
+            }
+
+            showingMessage = true
+
+        case .failure(let error):
+            let nsError = error as NSError
+
+            if nsError.code != NSUserCancelledError {
+                statusMessage = "文件选择失败：\(error.localizedDescription)"
+                showingMessage = true
+            }
+        }
+    }
+
+    // MARK: - 顶部标题
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
@@ -125,22 +140,25 @@ struct ContentView: View {
                     .frame(width: 46, height: 46)
                     .background(.white.opacity(0.08))
                     .clipShape(Circle())
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
 
-            Button {
-                showingImporter = true
-            } label: {
+            Button(action: openImporter) {
                 Image(systemName: "plus")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 46)
                     .background(.purple)
                     .clipShape(Circle())
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
         }
     }
 
-    // 音频频谱
+    // MARK: - 频谱
+
     private var visualizer: some View {
         VStack(spacing: 12) {
             HStack {
@@ -174,7 +192,10 @@ struct ContentView: View {
                         )
                         .frame(maxWidth: .infinity)
                         .frame(
-                            height: max(5, CGFloat(level) * 105)
+                            height: max(
+                                5,
+                                CGFloat(level) * 105
+                            )
                         )
                 }
             }
@@ -186,7 +207,8 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 
-    // 当前歌曲
+    // MARK: - 当前歌曲
+
     private var trackCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("当前播放")
@@ -228,7 +250,8 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
-    // 播放控制
+    // MARK: - 播放控制
+
     private var playbackControls: some View {
         HStack(spacing: 28) {
             Button {
@@ -237,7 +260,10 @@ struct ContentView: View {
                 Image(systemName: "stop.fill")
                     .font(.title2)
                     .foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             Button {
                 if audio.isPlaying {
@@ -262,27 +288,35 @@ struct ContentView: View {
                     )
                 )
                 .clipShape(Circle())
+                .contentShape(Circle())
             }
+            .buttonStyle(.plain)
 
-            Button {
-                showingImporter = true
-            } label: {
+            Button(action: openImporter) {
                 Image(systemName: "music.note.list")
                     .font(.title2)
                     .foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
     }
 
-    // 播放进度
+    // MARK: - 播放进度
+
     private var progressControl: some View {
         VStack(spacing: 8) {
             Slider(
                 value: Binding(
-                    get: { audio.currentTime },
-                    set: { audio.seek(to: $0) }
+                    get: {
+                        audio.currentTime
+                    },
+                    set: {
+                        audio.seek(to: $0)
+                    }
                 ),
                 in: 0...max(audio.duration, 1)
             )
@@ -291,7 +325,9 @@ struct ContentView: View {
 
             HStack {
                 Text(audio.formatted(audio.currentTime))
+
                 Spacer()
+
                 Text(audio.formatted(audio.duration))
             }
             .font(.caption.monospacedDigit())
@@ -299,7 +335,8 @@ struct ContentView: View {
         }
     }
 
-    // 音量
+    // MARK: - 音量
+
     private var volumeControl: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -317,8 +354,12 @@ struct ContentView: View {
 
             Slider(
                 value: Binding(
-                    get: { Double(audio.volume) },
-                    set: { audio.setVolume(Float($0)) }
+                    get: {
+                        Double(audio.volume)
+                    },
+                    set: {
+                        audio.setVolume(Float($0))
+                    }
                 ),
                 in: 0...1
             )
@@ -329,17 +370,18 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
-    // 工具按钮
+    // MARK: - 工具按钮
+
     private var toolsGrid: some View {
         HStack(spacing: 14) {
-            Button {
-                showingImporter = true
-            } label: {
+            Button(action: openImporter) {
                 toolButton(
                     icon: "folder.fill",
                     title: "导入音乐"
                 )
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             Button {
                 showingEQ = true
@@ -348,7 +390,9 @@ struct ContentView: View {
                     icon: "slider.horizontal.3",
                     title: "均衡器"
                 )
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             Button {
                 showingAbout = true
@@ -357,9 +401,10 @@ struct ContentView: View {
                     icon: "info.circle.fill",
                     title: "关于软件"
                 )
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
     private func toolButton(
@@ -381,7 +426,8 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    // 均衡器页面
+    // MARK: - 均衡器
+
     private var equalizerSheet: some View {
         NavigationStack {
             Form {
@@ -389,8 +435,12 @@ struct ContentView: View {
                     Toggle(
                         "启用均衡器",
                         isOn: Binding(
-                            get: { audio.eqEnabled },
-                            set: { audio.setEQEnabled($0) }
+                            get: {
+                                audio.eqEnabled
+                            },
+                            set: {
+                                audio.setEQEnabled($0)
+                            }
                         )
                     )
                     .tint(.purple)
@@ -401,6 +451,7 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(eqNames[index])
+
                                 Spacer()
 
                                 Text(
@@ -414,7 +465,9 @@ struct ContentView: View {
 
                             Slider(
                                 value: Binding(
-                                    get: { eqGains[index] },
+                                    get: {
+                                        eqGains[index]
+                                    },
                                     set: {
                                         eqGains[index] = $0
                                         audio.setEQGain(
@@ -452,7 +505,8 @@ struct ContentView: View {
         }
     }
 
-    // 关于页面
+    // MARK: - 关于软件
+
     private var aboutSheet: some View {
         NavigationStack {
             VStack(spacing: 20) {
