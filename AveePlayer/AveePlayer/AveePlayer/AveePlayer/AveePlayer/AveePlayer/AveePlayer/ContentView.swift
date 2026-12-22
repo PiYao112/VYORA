@@ -362,6 +362,33 @@ struct ContentView: View {
                 showingImporter = true
             }
 
+            NavigationLink {
+                MusicLibraryView()
+                    .environmentObject(audio)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "folder.badge.gearshape")
+                        .font(.system(size: 20))
+
+                    Text("文件管理")
+                        .font(.system(size: 14, weight: .bold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 19)
+                .background(Color.orange.opacity(0.20))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(
+                            Color.orange.opacity(0.5),
+                            lineWidth: 1
+                        )
+                }
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 16)
+                )
+            }
+
             toolButton(
                 "均衡器",
                 icon: "slider.horizontal.3",
