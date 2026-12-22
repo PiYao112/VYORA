@@ -2,6 +2,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - 可视化类型
+
+enum VisualizerStyle: String, CaseIterable, Identifiable {
+    case spectrum = "音频频谱"
+    case circle = "圆形频谱"
+    case waveform = "音频波形"
+    case particles = "粒子律动"
+
+    var id: String { rawValue }
+}
+
+// MARK: - 主页面
+
 struct ContentView: View {
 
     @EnvironmentObject private var audio: AudioEngineManager
@@ -10,6 +23,7 @@ struct ContentView: View {
     @State private var showingEQ = false
     @State private var showingAbout = false
     @State private var showingMessage = false
+    @State private var showingVisualizer = false
 
     @State private var statusMessage = ""
     @State private var isImporting = false
@@ -69,7 +83,6 @@ struct ContentView: View {
                 allowedContentTypes: [.audio],
                 allowsMultipleSelection: true
             ) { result in
-
                 handleImport(result)
             }
 
@@ -88,6 +101,11 @@ struct ContentView: View {
 
             .sheet(isPresented: $showingAbout) {
                 aboutView
+            }
+
+            .fullScreenCover(isPresented: $showingVisualizer) {
+                VisualizerFullScreenView()
+                    .environmentObject(audio)
             }
 
             .overlay {
@@ -151,11 +169,8 @@ struct ContentView: View {
             Spacer()
 
             Button {
-
                 showingAbout = true
-
             } label: {
-
                 Image(systemName: "info.circle")
                     .font(.system(size: 25))
                     .foregroundColor(.white)
@@ -163,7 +178,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 频谱
+    // MARK: - 首页频谱
 
     private var visualizer: some View {
 
@@ -172,7 +187,9 @@ struct ContentView: View {
             ForEach(
                 Array(audio.levels.enumerated()),
                 id: \.offset
-            ) { _, level in
+            ) { item in
+
+                let level = CGFloat(item.element)
 
                 RoundedRectangle(cornerRadius: 5)
                     .fill(
@@ -200,6 +217,9 @@ struct ContentView: View {
         .clipShape(
             RoundedRectangle(cornerRadius: 22)
         )
+        .onTapGesture {
+            showingVisualizer = true
+        }
     }
 
     // MARK: - 音乐信息
@@ -263,11 +283,8 @@ struct ContentView: View {
         HStack(spacing: 35) {
 
             Button {
-
                 audio.stop()
-
             } label: {
-
                 Image(systemName: "stop.fill")
                     .font(.system(size: 23))
                     .foregroundColor(.white)
@@ -395,6 +412,14 @@ struct ContentView: View {
                 color: .purple
             ) {
                 showingEQ = true
+            }
+
+            toolButton(
+                "可视化模块",
+                icon: "sparkles",
+                color: .pink
+            ) {
+                showingVisualizer = true
             }
 
             toolButton(
@@ -660,12 +685,16 @@ struct ContentView: View {
     }
 }
 
+// MARK: - 音乐库
+
 struct MusicLibraryView: View {
 
     @EnvironmentObject private var audio: AudioEngineManager
 
     var body: some View {
+
         NavigationStack {
+
             VStack(spacing: 20) {
 
                 Image(systemName: "music.note.list")
@@ -676,24 +705,30 @@ struct MusicLibraryView: View {
                     .font(.title2)
                     .bold()
 
-                Text(audio.currentURL == nil
-                     ? "暂时没有正在播放的音乐"
-                     : audio.title)
-                    .foregroundColor(.secondary)
+                Text(
+                    audio.currentURL == nil
+                    ? "暂时没有正在播放的音乐"
+                    : audio.title
+                )
+                .foregroundColor(.secondary)
 
                 if audio.currentURL != nil {
+
                     Button {
+
                         if audio.isPlaying {
                             audio.pause()
                         } else {
                             audio.play()
                         }
+
                     } label: {
+
                         Label(
                             audio.isPlaying ? "暂停" : "播放",
                             systemImage: audio.isPlaying
-                                ? "pause.fill"
-                                : "play.fill"
+                            ? "pause.fill"
+                            : "play.fill"
                         )
                     }
                     .buttonStyle(.borderedProminent)
@@ -704,5 +739,468 @@ struct MusicLibraryView: View {
             .padding()
             .navigationTitle("音乐库")
         }
+    }
+}
+
+// MARK: - 全屏可视化页面
+
+struct VisualizerFullScreenView: View {
+
+    @EnvironmentObject private var audio: AudioEngineManager
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var style: VisualizerStyle = .spectrum
+    @State private var sensitivity: Double = 1.5
+    @State private var visualColor: Color = .cyan
+    @State private var showSettings = true
+
+    var body: some View {
+
+        ZStack {
+
+            Color.black
+                .ignoresSafeArea()
+
+            VStack(spacing: 20) {
+
+                HStack {
+
+                    VStack(alignment: .leading, spacing: 5) {
+
+                        Text("AVEE VISUALIZER")
+                            .font(.system(size: 21, weight: .black))
+                            .foregroundColor(.white)
+
+                        Text(style.rawValue)
+                            .font(.system(size: 12))
+                            .foregroundColor(.gray)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 29))
+                            .foregroundColor(.white)
+                    }
+                }
+                .padding(.horizontal)
+
+                Spacer()
+
+                Group {
+
+                    switch style {
+
+                    case .spectrum:
+                        spectrumView
+
+                    case .circle:
+                        circleView
+
+                    case .waveform:
+                        waveformView
+
+                    case .particles:
+                        particlesView
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 280)
+                .padding(.horizontal, 20)
+
+                Spacer()
+
+                if showSettings {
+
+                    VStack(spacing: 15) {
+
+                        Picker(
+                            "可视化效果",
+                            selection: $style
+                        ) {
+
+                            ForEach(
+                                VisualizerStyle.allCases
+                            ) { item in
+
+                                Text(item.rawValue)
+                                    .tag(item)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(.white)
+
+                        ColorPicker(
+                            "效果颜色",
+                            selection: $visualColor,
+                            supportsOpacity: false
+                        )
+                        .foregroundColor(.white)
+
+                        HStack {
+
+                            Text("灵敏度")
+                                .foregroundColor(.white)
+
+                            Slider(
+                                value: $sensitivity,
+                                in: 0.5...3.0
+                            )
+                            .tint(visualColor)
+
+                            Text(
+                                String(
+                                    format: "%.1f",
+                                    sensitivity
+                                )
+                            )
+                            .foregroundColor(.white)
+                            .frame(width: 35)
+                        }
+                    }
+                    .padding()
+                    .background(
+                        Color.white.opacity(0.08)
+                    )
+                    .clipShape(
+                        RoundedRectangle(cornerRadius: 18)
+                    )
+                    .padding(.horizontal)
+                }
+
+                HStack(spacing: 35) {
+
+                    Button {
+
+                        if audio.isPlaying {
+                            audio.pause()
+                        } else {
+                            audio.play()
+                        }
+
+                    } label: {
+
+                        Image(
+                            systemName: audio.isPlaying
+                            ? "pause.fill"
+                            : "play.fill"
+                        )
+                        .font(.system(size: 27))
+                        .foregroundColor(.white)
+                    }
+
+                    Button {
+                        showSettings.toggle()
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 25))
+                            .foregroundColor(.white)
+                    }
+
+                    Button {
+                        audio.stop()
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 25))
+                            .foregroundColor(.white)
+                    }
+                }
+                .padding(.bottom, 15)
+            }
+            .padding(.top, 20)
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: 音频频谱
+
+    private var spectrumView: some View {
+
+        HStack(alignment: .center, spacing: 5) {
+
+            ForEach(
+                Array(audio.levels.enumerated()),
+                id: \.offset
+            ) { item in
+
+                let level = CGFloat(item.element)
+
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                visualColor,
+                                .purple,
+                                .pink
+                            ],
+                            startPoint: .bottom,
+                            endPoint: .top
+                        )
+                    )
+                    .frame(
+                        height: max(
+                            5,
+                            min(
+                                260,
+                                level * 220 * CGFloat(sensitivity)
+                            )
+                        )
+                    )
+            }
+        }
+        .frame(height: 260)
+        .animation(
+            .easeOut(duration: 0.12),
+            value: audio.levels
+        )
+    }
+
+    // MARK: 圆形频谱
+
+    private var circleView: some View {
+
+        GeometryReader { geometry in
+
+            let center = CGPoint(
+                x: geometry.size.width / 2,
+                y: geometry.size.height / 2
+            )
+
+            let radius = min(
+                geometry.size.width,
+                geometry.size.height
+            ) * 0.24
+
+            Canvas { context, size in
+
+                let count = max(audio.levels.count, 1)
+
+                for index in 0..<count {
+
+                    let value: CGFloat =
+                        index < audio.levels.count
+                        ? CGFloat(audio.levels[index])
+                        : 0
+
+                    let angle =
+                        Double(index) /
+                        Double(count) *
+                        2 * Double.pi
+
+                    let inner = radius
+
+                    let outer = radius + min(
+                        100,
+                        value * 100 * CGFloat(sensitivity)
+                    )
+
+                    let start = CGPoint(
+                        x: center.x +
+                        inner * CGFloat(cos(angle)),
+                        y: center.y +
+                        inner * CGFloat(sin(angle))
+                    )
+
+                    let end = CGPoint(
+                        x: center.x +
+                        outer * CGFloat(cos(angle)),
+                        y: center.y +
+                        outer * CGFloat(sin(angle))
+                    )
+
+                    var path = Path()
+
+                    path.move(to: start)
+                    path.addLine(to: end)
+
+                    context.stroke(
+                        path,
+                        with: .color(visualColor),
+                        style: StrokeStyle(
+                            lineWidth: 4,
+                            lineCap: .round
+                        )
+                    )
+                }
+
+                let circleRect = CGRect(
+                    x: center.x - radius,
+                    y: center.y - radius,
+                    width: radius * 2,
+                    height: radius * 2
+                )
+
+                context.stroke(
+                    Path(ellipseIn: circleRect),
+                    with: .color(
+                        visualColor.opacity(0.6)
+                    ),
+                    lineWidth: 2
+                )
+            }
+        }
+    }
+
+    // MARK: 音频波形
+
+    private var waveformView: some View {
+
+        GeometryReader { geometry in
+
+            Canvas { context, size in
+
+                let values = audio.levels
+
+                guard values.count > 1 else {
+                    return
+                }
+
+                var upperPath = Path()
+
+                for index in values.indices {
+
+                    let x = CGFloat(index) /
+                        CGFloat(values.count - 1) *
+                        size.width
+
+                    let value = min(
+                        1,
+                        CGFloat(values[index]) *
+                        CGFloat(sensitivity)
+                    )
+
+                    let y = size.height / 2 -
+                        value * size.height * 0.45
+
+                    if index == 0 {
+
+                        upperPath.move(
+                            to: CGPoint(x: x, y: y)
+                        )
+
+                    } else {
+
+                        upperPath.addLine(
+                            to: CGPoint(x: x, y: y)
+                        )
+                    }
+                }
+
+                context.stroke(
+                    upperPath,
+                    with: .color(visualColor),
+                    style: StrokeStyle(
+                        lineWidth: 3,
+                        lineCap: .round,
+                        lineJoin: .round
+                    )
+                )
+
+                var lowerPath = Path()
+
+                for index in values.indices {
+
+                    let x = CGFloat(index) /
+                        CGFloat(values.count - 1) *
+                        size.width
+
+                    let value = min(
+                        1,
+                        CGFloat(values[index]) *
+                        CGFloat(sensitivity)
+                    )
+
+                    let y = size.height / 2 +
+                        value * size.height * 0.45
+
+                    if index == 0 {
+
+                        lowerPath.move(
+                            to: CGPoint(x: x, y: y)
+                        )
+
+                    } else {
+
+                        lowerPath.addLine(
+                            to: CGPoint(x: x, y: y)
+                        )
+                    }
+                }
+
+                context.stroke(
+                    lowerPath,
+                    with: .color(.purple),
+                    lineWidth: 2
+                )
+            }
+        }
+        .animation(
+            .easeOut(duration: 0.12),
+            value: audio.levels
+        )
+    }
+
+    // MARK: 粒子律动
+
+    private var particlesView: some View {
+
+        GeometryReader { geometry in
+
+            Canvas { context, size in
+
+                let count = audio.levels.count
+
+                guard count > 0 else {
+                    return
+                }
+
+                for index in 0..<count {
+
+                    let value = CGFloat(
+                        audio.levels[index]
+                    )
+
+                    let x = CGFloat(
+                        (index * 67 + 31) % 100
+                    ) / 100 * size.width
+
+                    let y = CGFloat(
+                        (index * 43 + 17) % 100
+                    ) / 100 * size.height
+
+                    let particleSize = max(
+                        3,
+                        min(
+                            24,
+                            value * 35 *
+                            CGFloat(sensitivity) + 3
+                        )
+                    )
+
+                    let rect = CGRect(
+                        x: x,
+                        y: y,
+                        width: particleSize,
+                        height: particleSize
+                    )
+
+                    context.fill(
+                        Path(ellipseIn: rect),
+                        with: .color(
+                            visualColor.opacity(
+                                min(1, 0.35 + value)
+                            )
+                        )
+                    )
+                }
+            }
+        }
+        .animation(
+            .easeOut(duration: 0.15),
+            value: audio.levels
+        )
     }
 }
