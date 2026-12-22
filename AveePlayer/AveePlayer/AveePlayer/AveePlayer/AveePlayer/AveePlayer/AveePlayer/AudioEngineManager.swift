@@ -62,11 +62,10 @@ final class AudioEngineManager: ObservableObject {
 
         engine.connect(player, to: eq, format: nil)
         engine.connect(eq, to: engine.mainMixerNode, format: nil)
-
         engine.mainMixerNode.outputVolume = volume
     }
 
-    // 导入音乐并复制到应用内部目录
+    // 导入外部音乐
     func importAudio(_ url: URL) throws {
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer {
@@ -76,7 +75,6 @@ final class AudioEngineManager: ObservableObject {
         }
 
         let fileManager = FileManager.default
-
         let documents = fileManager.urls(
             for: .documentDirectory,
             in: .userDomainMask
@@ -93,7 +91,6 @@ final class AudioEngineManager: ObservableObject {
         )
 
         let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension
-
         let destination = importDirectory.appendingPathComponent(
             UUID().uuidString + "." + ext
         )
@@ -105,6 +102,26 @@ final class AudioEngineManager: ObservableObject {
             try? fileManager.removeItem(at: destination)
             throw error
         }
+    }
+
+    // 内置歌曲：Beyond - 海阔天空
+    // 音频文件需要放入 Xcode 工程资源中
+    func loadBuiltInSong() throws {
+        guard let url = Bundle.main.url(
+            forResource: "海阔天空",
+            withExtension: "mp3"
+        ) else {
+            throw NSError(
+                domain: "AveePlayer",
+                code: 1002,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "找不到内置歌曲，请确认海阔天空.mp3已加入App资源"
+                ]
+            )
+        }
+
+        try load(url)
     }
 
     // 加载音频
@@ -126,7 +143,6 @@ final class AudioEngineManager: ObservableObject {
         audioFile = file
         currentURL = url
         title = url.deletingPathExtension().lastPathComponent
-
         duration = Double(file.length) / file.processingFormat.sampleRate
         currentTime = 0
         scheduledStart = 0
@@ -137,21 +153,16 @@ final class AudioEngineManager: ObservableObject {
     // 音频频谱
     private func installMeterTap() {
         let mixer = engine.mainMixerNode
-
         mixer.removeTap(onBus: 0)
 
         let format = mixer.outputFormat(forBus: 0)
-
-        guard format.sampleRate > 0 else {
-            return
-        }
+        guard format.sampleRate > 0 else { return }
 
         mixer.installTap(
             onBus: 0,
             bufferSize: 1024,
             format: format
         ) { [weak self] buffer, _ in
-
             guard let channel = buffer.floatChannelData?[0] else {
                 return
             }
@@ -160,18 +171,9 @@ final class AudioEngineManager: ObservableObject {
             guard count > 0 else { return }
 
             var rms: Float = 0
+            vDSP_rmsqv(channel, 1, &rms, vDSP_Length(count))
 
-            vDSP_rmsqv(
-                channel,
-                1,
-                &rms,
-                vDSP_Length(count)
-            )
-
-            let peak = min(
-                max(CGFloat(rms) * 5.5, 0.025),
-                1.0
-            )
+            let peak = min(max(CGFloat(rms) * 5.5, 0.025), 1.0)
 
             Task { @MainActor in
                 guard let self else { return }
@@ -208,7 +210,6 @@ final class AudioEngineManager: ObservableObject {
 
             if !player.isPlaying {
                 let start = min(scheduledStart, file.length)
-
                 let framesLeft = AVAudioFrameCount(
                     max(0, file.length - start)
                 )
@@ -237,7 +238,6 @@ final class AudioEngineManager: ObservableObject {
 
             isPlaying = true
             startTimer()
-
         } catch {
             print("Playback error: \(error)")
         }
@@ -255,7 +255,6 @@ final class AudioEngineManager: ObservableObject {
         player.stop()
         isPlaying = false
         displayTimer?.invalidate()
-
         scheduledStart = 0
         currentTime = 0
     }
@@ -265,11 +264,9 @@ final class AudioEngineManager: ObservableObject {
         guard let file = audioFile else { return }
 
         let wasPlaying = isPlaying
-
         player.stop()
 
         let safeSeconds = min(max(seconds, 0), duration)
-
         let frame = AVAudioFramePosition(
             safeSeconds * file.processingFormat.sampleRate
         )
@@ -290,10 +287,7 @@ final class AudioEngineManager: ObservableObject {
 
     // 均衡器
     func setEQGain(_ gain: Float, band: Int) {
-        guard eq.bands.indices.contains(band) else {
-            return
-        }
-
+        guard eq.bands.indices.contains(band) else { return }
         eq.bands[band].gain = gain
     }
 
@@ -310,11 +304,8 @@ final class AudioEngineManager: ObservableObject {
             withTimeInterval: 0.25,
             repeats: true
         ) { [weak self] _ in
-
             Task { @MainActor in
-                guard let self, self.isPlaying else {
-                    return
-                }
+                guard let self, self.isPlaying else { return }
 
                 self.currentTime = min(
                     self.duration,
@@ -331,12 +322,9 @@ final class AudioEngineManager: ObservableObject {
 
     // 时间格式
     func formatted(_ value: Double) -> String {
-        guard value.isFinite else {
-            return "00:00"
-        }
+        guard value.isFinite else { return "00:00" }
 
         let seconds = max(0, Int(value))
-
         return String(
             format: "%02d:%02d",
             seconds / 60,
