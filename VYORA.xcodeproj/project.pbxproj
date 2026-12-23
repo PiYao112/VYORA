@@ -1,227 +1,172 @@
+import Foundation
+import AVFoundation
+import Combine
 
-// !$*UTF8*$!
-{
-    archiveVersion = 1;
-    classes = {};
-    objectVersion = 56;
-    objects = {
+@MainActor
+final class AudioEngineManager: NSObject, ObservableObject {
 
-/* Begin PBXBuildFile section */
-        A10000000000000000000001 /* AveePlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001; };
-        A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002; };
-        A10000000000000000000003 /* AudioEngineManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003; };
-        A10000000000000000000004 /* MusicLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004; };
-/* End PBXBuildFile section */
+    @Published private(set) var currentURL: URL?
+    @Published private(set) var title = "尚未选择音乐"
+    @Published private(set) var isPlaying = false
+    @Published private(set) var duration: Double = 0
+    @Published private(set) var currentTime: Double = 0
 
-/* Begin PBXFileReference section */
-        B10000000000000000000001 /* AveePlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AveePlayerApp.swift; sourceTree = "<group>"; };
-        B10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-        B10000000000000000000003 /* AudioEngineManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEngineManager.swift; sourceTree = "<group>"; };
-        B10000000000000000000004 /* MusicLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLibraryView.swift; sourceTree = "<group>"; };
-        B10000000000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-        B10000000000000000000006 /* VYORA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VYORA.app; sourceTree = BUILT_PRODUCTS_DIR; };
-/* End PBXFileReference section */
+    private var player: AVAudioPlayer?
+    private var progressTimer: Timer?
 
-/* Begin PBXFrameworksBuildPhase section */
-        D10000000000000000000001 /* Frameworks */ = {
-            isa = PBXFrameworksBuildPhase;
-            buildActionMask = 2147483647;
-            files = ();
-            runOnlyForDeploymentPostprocessing = 0;
-        };
-/* End PBXFrameworksBuildPhase section */
+    override init() {
+        super.init()
+        configureAudioSession()
+    }
 
-/* Begin PBXGroup section */
-        C10000000000000000000001 = {
-            isa = PBXGroup;
-            children = (
-                C10000000000000000000002,
-                C10000000000000000000003,
-            );
-            sourceTree = "<group>";
-        };
+    private func configureAudioSession() {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(
+                .playback,
+                mode: .default,
+                options: []
+            )
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            print("音频会话配置失败：\(error.localizedDescription)")
+        }
+    }
 
-        C10000000000000000000002 /* AveePlayer */ = {
-            isa = PBXGroup;
-            path = "AveePlayer/AveePlayer";
-            sourceTree = "<group>";
-            children = (
-                B10000000000000000000001,
-                B10000000000000000000002,
-                B10000000000000000000003,
-                B10000000000000000000004,
-            );
-        };
+    func importAudio(from url: URL) {
+        play(url: url)
+    }
 
-        C10000000000000000000003 /* Resources */ = {
-            isa = PBXGroup;
-            children = (
-                B10000000000000000000005,
-                B10000000000000000000006,
-            );
-            name = Resources;
-            sourceTree = "<group>";
-        };
-/* End PBXGroup section */
+    func play(url: URL) {
+        do {
+            stopProgressTimer()
 
-/* Begin PBXNativeTarget section */
-        E10000000000000000000001 /* VYORA */ = {
-            isa = PBXNativeTarget;
-            buildConfigurationList = F10000000000000000000002;
-            buildPhases = (
-                D10000000000000000000001,
-                D10000000000000000000002,
-                D10000000000000000000003,
-            );
-            buildRules = ();
-            dependencies = ();
-            name = VYORA;
-            productName = VYORA;
-            productReference = B10000000000000000000006;
-            productType = "com.apple.product-type.application";
-        };
-/* End PBXNativeTarget section */
+            let newPlayer = try AVAudioPlayer(contentsOf: url)
+            newPlayer.prepareToPlay()
 
-/* Begin PBXProject section */
-        E10000000000000000000002 /* Project object */ = {
-            isa = PBXProject;
-            attributes = {
-                BuildIndependentTargetsInParallel = 1;
-                LastUpgradeCheck = 1600;
-                TargetAttributes = {
-                    E10000000000000000000001 = {
-                        CreatedOnToolsVersion = 16.0;
-                    };
-                };
-            };
-            buildConfigurationList = F10000000000000000000001;
-            compatibilityVersion = "Xcode 14.0";
-            developmentRegion = en;
-            hasScannedForEncodings = 0;
-            knownRegions = (
-                en,
-                Base,
-            );
-            mainGroup = C10000000000000000000001;
-            productRefGroup = C10000000000000000000003;
-            projectDirPath = "";
-            projectRoot = "";
-            targets = (
-                E10000000000000000000001,
-            );
-        };
-/* End PBXProject section */
+            player = newPlayer
+            currentURL = url
+            title = url.deletingPathExtension().lastPathComponent
+            duration = newPlayer.duration
+            currentTime = 0
 
-/* Begin PBXSourcesBuildPhase section */
-        D10000000000000000000002 /* Sources */ = {
-            isa = PBXSourcesBuildPhase;
-            buildActionMask = 2147483647;
-            files = (
-                A10000000000000000000001,
-                A10000000000000000000002,
-                A10000000000000000000003,
-                A10000000000000000000004,
-            );
-            runOnlyForDeploymentPostprocessing = 0;
-        };
-/* End PBXSourcesBuildPhase section */
+            newPlayer.play()
+            isPlaying = true
 
-/* Begin PBXResourcesBuildPhase section */
-        D10000000000000000000003 /* Resources */ = {
-            isa = PBXResourcesBuildPhase;
-            buildActionMask = 2147483647;
-            files = ();
-            runOnlyForDeploymentPostprocessing = 0;
-        };
-/* End PBXResourcesBuildPhase section */
+            startProgressTimer()
 
-/* Begin XCBuildConfiguration section */
-        G10000000000000000000001 /* Project Debug */ = {
-            isa = XCBuildConfiguration;
-            buildSettings = {
-                ALWAYS_SEARCH_USER_PATHS = NO;
-                CLANG_ENABLE_MODULES = YES;
-                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-                SDKROOT = iphoneos;
-                SWIFT_VERSION = 5.0;
-            };
-            name = Debug;
-        };
+        } catch {
+            isPlaying = false
+            print("音乐加载失败：\(error.localizedDescription)")
+        }
+    }
 
-        G10000000000000000000002 /* Project Release */ = {
-            isa = XCBuildConfiguration;
-            buildSettings = {
-                ALWAYS_SEARCH_USER_PATHS = NO;
-                CLANG_ENABLE_MODULES = YES;
-                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-                SDKROOT = iphoneos;
-                SWIFT_VERSION = 5.0;
-            };
-            name = Release;
-        };
+    func play() {
+        guard let player = player else {
+            return
+        }
 
-        G10000000000000000000003 /* Target Debug */ = {
-            isa = XCBuildConfiguration;
-            buildSettings = {
-                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-                CODE_SIGN_STYLE = Automatic;
-                CURRENT_PROJECT_VERSION = 1;
-                GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_KEY_CFBundleDisplayName = VYORA;
-                INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
-                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-                MARKETING_VERSION = 1.0;
-                PRODUCT_BUNDLE_IDENTIFIER = com.example.AveePlayer;
-                PRODUCT_NAME = VYORA;
-                SWIFT_EMIT_LOC_STRINGS = YES;
-                SWIFT_VERSION = 5.0;
-                TARGETED_DEVICE_FAMILY = "1,2";
-            };
-            name = Debug;
-        };
+        if player.currentTime >= player.duration {
+            player.currentTime = 0
+        }
 
-        G10000000000000000000004 /* Target Release */ = {
-            isa = XCBuildConfiguration;
-            buildSettings = {
-                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-                CODE_SIGN_STYLE = Automatic;
-                CURRENT_PROJECT_VERSION = 1;
-                GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_KEY_CFBundleDisplayName = VYORA;
-                INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
-                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-                MARKETING_VERSION = 1.0;
-                PRODUCT_BUNDLE_IDENTIFIER = com.example.AveePlayer;
-                PRODUCT_NAME = VYORA;
-                SWIFT_EMIT_LOC_STRINGS = YES;
-                SWIFT_VERSION = 5.0;
-                TARGETED_DEVICE_FAMILY = "1,2";
-            };
-            name = Release;
-        };
-/* End XCBuildConfiguration section */
+        player.play()
+        isPlaying = true
+        startProgressTimer()
+    }
 
-/* Begin XCConfigurationList section */
-        F10000000000000000000001 /* Project configuration list */ = {
-            isa = XCConfigurationList;
-            buildConfigurations = (
-                G10000000000000000000001,
-                G10000000000000000000002,
-            );
-            defaultConfigurationIsVisible = 0;
-            defaultConfigurationName = Release;
-        };
+    func pause() {
+        player?.pause()
+        isPlaying = false
+        stopProgressTimer()
+        updateProgress()
+    }
 
-        F10000000000000000000002 /* Target configuration list */ = {
-            isa = XCConfigurationList;
-            buildConfigurations = (
-                G10000000000000000000003,
-                G10000000000000000000004,
-            );
-            defaultConfigurationIsVisible = 0;
-            defaultConfigurationName = Release;
-        };
-/* End XCConfigurationList section */
-    };
-    rootObject = E10000000000000000000002;
+    func togglePlayback() {
+        if isPlaying {
+            pause()
+        } else {
+            play()
+        }
+    }
+
+    func stop() {
+        player?.stop()
+        player?.currentTime = 0
+
+        isPlaying = false
+        currentTime = 0
+
+        stopProgressTimer()
+    }
+
+    func seek(to time: Double) {
+        guard let player = player else {
+            return
+        }
+
+        let safeTime = max(0, min(time, player.duration))
+        player.currentTime = safeTime
+        currentTime = safeTime
+
+        if isPlaying {
+            player.play()
+        }
+    }
+
+    func seekForward(seconds: Double = 15) {
+        seek(to: currentTime + seconds)
+    }
+
+    func seekBackward(seconds: Double = 15) {
+        seek(to: currentTime - seconds)
+    }
+
+    private func startProgressTimer() {
+        stopProgressTimer()
+
+        progressTimer = Timer.scheduledTimer(
+            withTimeInterval: 0.25,
+            repeats: true
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateProgress()
+            }
+        }
+    }
+
+    private func stopProgressTimer() {
+        progressTimer?.invalidate()
+        progressTimer = nil
+    }
+
+    private func updateProgress() {
+        guard let player = player else {
+            return
+        }
+
+        currentTime = player.currentTime
+        duration = player.duration
+
+        if !player.isPlaying && isPlaying {
+            isPlaying = false
+            stopProgressTimer()
+        }
+    }
+
+    func formatTime(_ time: Double) -> String {
+        guard time.isFinite, time >= 0 else {
+            return "00:00"
+        }
+
+        let totalSeconds = Int(time)
+        let minutes = totalSeconds / 60
+        let seconds = totalSeconds % 60
+
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+
+    deinit {
+        progressTimer?.invalidate()
+        player?.stop()
+    }
 }
