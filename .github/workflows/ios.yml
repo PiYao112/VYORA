@@ -1,46 +1,13 @@
-name: VYORA iOS Build
-
-on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: macos-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Check Xcode project
-        run: |
-          xcodebuild -list -project "./VYORA.xcodeproj"
-
-      - name: Build VYORA for iPhone
-        run: |
-          xcodebuild \
-            -project "./VYORA.xcodeproj" \
-            -scheme "VYORA" \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Package iPhone App
+      - name: Package VYORA IPA
         if: success()
         run: |
-          ditto -c -k --sequesterRsrc --keepParent \
-            build/Build/Products/Release-iphoneos/VYORA.app \
-            VYORA-iPhone-Unsigned.zip
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/VYORA.app Payload/
+          zip -r VYORA.ipa Payload
 
-      - name: Upload VYORA iPhone build
+      - name: Upload VYORA IPA
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: VYORA-iPhone-Device-Build
-          path: VYORA-iPhone-Unsigned.zip
+          name: VYORA-IPA
+          path: VYORA.ipa
