@@ -1,4 +1,5 @@
 
+
 name: VYORA iOS Build
 
 on:
@@ -15,30 +16,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Find Xcode project
-        id: project
+      - name: Locate project
         run: |
-          PROJECT=$(find . -maxdepth 3 -name "*.xcodeproj" -print -quit)
-          if [ -z "$PROJECT" ]; then
-            echo "找不到 .xcodeproj 项目文件"
-            exit 1
-          fi
-          echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
-          echo "找到项目：$PROJECT"
+          echo "仓库文件列表："
+          find . -maxdepth 3 -print
+          echo "检查工程配置："
+          ls -la VYORA.xcodeproj
+          echo "检查 pbxproj 文件："
+          cat VYORA.xcodeproj/project.pbxproj
 
-      - name: Find scheme
-        id: scheme
+      - name: Validate Xcode project
         run: |
-          xcodebuild -list -json -project "${{ steps.project.outputs.path }}" > project-list.json
-          SCHEME=$(python3 -c 'import json; d=json.load(open("project-list.json")); print(d["project"]["schemes"][0])')
-          echo "name=$SCHEME" >> "$GITHUB_OUTPUT"
-          echo "使用 Scheme：$SCHEME"
+          set -o pipefail
+          xcodebuild -list -project "./VYORA.xcodeproj" 2>&1 | tee xcode-project-check.log
 
       - name: Build VYORA
         run: |
           xcodebuild \
-            -project "${{ steps.project.outputs.path }}" \
-            -scheme "${{ steps.scheme.outputs.name }}" \
+            -project "./VYORA.xcodeproj" \
+            -scheme "VYORA" \
             -configuration Release \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
