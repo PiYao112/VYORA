@@ -1,5 +1,4 @@
 
-
 name: VYORA iOS Build
 
 on:
@@ -46,3 +45,10 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Upload VYORA build
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VYORA-iOS-Simulator-Build
+          path: build/Build/Products/Release-iphonesimulator/
