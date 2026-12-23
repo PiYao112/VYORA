@@ -1,5 +1,3 @@
-
-
 name: VYORA iOS Build
 
 on:
@@ -16,35 +14,33 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Locate project
+      - name: Check Xcode project
         run: |
-          echo "仓库文件列表："
-          find . -maxdepth 3 -print
-          echo "检查工程配置："
-          ls -la VYORA.xcodeproj
-          echo "检查 pbxproj 文件："
-          cat VYORA.xcodeproj/project.pbxproj
+          xcodebuild -list -project "./VYORA.xcodeproj"
 
-      - name: Validate Xcode project
-        run: |
-          set -o pipefail
-          xcodebuild -list -project "./VYORA.xcodeproj" 2>&1 | tee xcode-project-check.log
-
-      - name: Build VYORA
+      - name: Build VYORA for iPhone
         run: |
           xcodebuild \
             -project "./VYORA.xcodeproj" \
             -scheme "VYORA" \
             -configuration Release \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Upload VYORA build
+      - name: Package iPhone App
+        if: success()
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/Build/Products/Release-iphoneos/VYORA.app \
+            VYORA-iPhone-Unsigned.zip
+
+      - name: Upload VYORA iPhone build
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: VYORA-iOS-Simulator-Build
-          path: build/Build/Products/Release-iphonesimulator/
+          name: VYORA-iPhone-Device-Build
+          path: VYORA-iPhone-Unsigned.zip
