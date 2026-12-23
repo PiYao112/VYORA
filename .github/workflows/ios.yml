@@ -1,1 +1,48 @@
 
+
+name: VYORA iOS Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Find Xcode project
+        id: project
+        run: |
+          PROJECT=$(find . -maxdepth 3 -name "*.xcodeproj" -print -quit)
+          if [ -z "$PROJECT" ]; then
+            echo "找不到 .xcodeproj 项目文件"
+            exit 1
+          fi
+          echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "找到项目：$PROJECT"
+
+      - name: Find scheme
+        id: scheme
+        run: |
+          xcodebuild -list -json -project "${{ steps.project.outputs.path }}" > project-list.json
+          SCHEME=$(python3 -c 'import json; d=json.load(open("project-list.json")); print(d["project"]["schemes"][0])')
+          echo "name=$SCHEME" >> "$GITHUB_OUTPUT"
+          echo "使用 Scheme：$SCHEME"
+
+      - name: Build VYORA
+        run: |
+          xcodebuild \
+            -project "${{ steps.project.outputs.path }}" \
+            -scheme "${{ steps.scheme.outputs.name }}" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
