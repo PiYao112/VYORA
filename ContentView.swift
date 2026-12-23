@@ -1,3 +1,4 @@
+
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
@@ -566,86 +567,6 @@ struct ContentView: View {
             .padding(.top, 42).frame(maxWidth: .infinity).background(Color.black.ignoresSafeArea())
             .navigationTitle("关于 VYORA").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("关闭") { showingAbout = false } } }
-        }
-    }
-}
-
-// MARK: Music Library
-struct MusicLibraryView: View {
-    @EnvironmentObject private var audio: AudioEngineManager
-    @State private var searchText = ""
-    @State private var trackToDelete: MusicTrack?
-    @State private var showingDeleteConfirmation = false
-
-    private var filteredTracks: [MusicTrack] {
-        guard !searchText.isEmpty else { return audio.importedTracks }
-        return audio.importedTracks.filter { $0.title.localizedCaseInsensitiveContains(searchText) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.10, green: 0.055, blue: 0.23), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-                VStack(spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("YOUR COLLECTION").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.5))
-                            Text("\(audio.importedTracks.count) 首歌曲").font(.title2.bold()).foregroundStyle(.white)
-                        }
-                        Spacer()
-                        Button { audio.refreshLibrary() } label: {
-                            Image(systemName: "arrow.clockwise").foregroundStyle(.white).padding(13).background(.ultraThinMaterial, in: Circle())
-                        }
-                    }
-                    .padding(.horizontal)
-                    if audio.importedTracks.isEmpty {
-                        Spacer()
-                        Image(systemName: "music.note.list").font(.system(size: 54)).foregroundStyle(.white.opacity(0.35))
-                        Text("音乐库还是空的").font(.headline).foregroundStyle(.white)
-                        Text("点击下方「播放」页面的导入音乐添加歌曲。").font(.caption).foregroundStyle(.white.opacity(0.55))
-                        Spacer()
-                    } else {
-                        List {
-                            ForEach(filteredTracks) { track in
-                                Button { audio.playTrack(track) } label: {
-                                    HStack(spacing: 13) {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: 13)
-                                                .fill(LinearGradient(colors: [.purple.opacity(0.8), .blue.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                                .frame(width: 52, height: 52)
-                                            Image(systemName: audio.currentURL == track.fileURL && audio.isPlaying ? "waveform" : "music.note")
-                                                .font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-                                        }
-                                        VStack(alignment: .leading, spacing: 5) {
-                                            Text(track.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                                            Text(audio.formatted(track.duration)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                                        }
-                                        Spacer()
-                                        if audio.currentURL == track.fileURL {
-                                            Image(systemName: audio.isPlaying ? "speaker.wave.2.fill" : "pause.circle").foregroundStyle(vyoraAccent)
-                                        }
-                                    }
-                                    .padding(.vertical, 5)
-                                }
-                                .listRowBackground(Color.white.opacity(0.055))
-                                .swipeActions {
-                                    Button(role: .destructive) {
-                                        trackToDelete = track
-                                        showingDeleteConfirmation = true
-                                    } label: { Label("删除", systemImage: "trash") }
-                                }
-                            }
-                        }
-                        .scrollContentBackground(.hidden).searchable(text: $searchText, prompt: "搜索歌曲").listStyle(.plain)
-                    }
-                }
-                .padding(.top, 12)
-            }
-            .navigationTitle("音乐库").navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("确定删除这首歌曲？", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
-                Button("删除歌曲", role: .destructive) { if let trackToDelete { audio.deleteTrack(trackToDelete) } }
-                Button("取消", role: .cancel) { }
-            } message: { Text("删除后会从 VYORA 的本地音乐库移除该文件。") }
         }
     }
 }
