@@ -1,9 +1,42 @@
+name: VYORA iOS Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check Xcode project
+        run: |
+          xcodebuild -list -project "./VYORA.xcodeproj"
+
+      - name: Build VYORA for iPhone
+        run: |
+          xcodebuild \
+            -project "./VYORA.xcodeproj" \
+            -scheme "VYORA" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
       - name: Package VYORA IPA
         if: success()
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/VYORA.app Payload/
-          zip -r VYORA.ipa Payload
+          /usr/bin/zip -r VYORA.ipa Payload
 
       - name: Upload VYORA IPA
         if: success()
