@@ -59,6 +59,7 @@ struct ContentView: View {
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
     @State private var selectedTab: VYORATab = .player
+    @Namespace private var tabGlassAnimation
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
@@ -178,24 +179,26 @@ struct ContentView: View {
         }
     }
 
-    // 六项 Liquid Glass 导航：iOS 26 原生玻璃，旧系统使用材质兼容。
+    // 六项悬浮 Liquid Glass 导航：背景玻璃与选中玻璃在同一容器中合成。
     @ViewBuilder
     private var floatingTabBar: some View {
         GeometryReader { geo in
             Group {
                 if #available(iOS 26.0, *) {
-                    // 整条导航栏只使用一层系统 Liquid Glass，避免玻璃叠玻璃造成灰蒙。
-                    // 玻璃效果放在内容修饰之后，让系统正确处理前景活力效果（Vibrancy）。
-                    GlassEffectContainer(spacing: 0) {
-                        tabButtons
-                            .padding(7)
-                            .glassEffect(.regular, in: Capsule())
+                    GlassEffectContainer(spacing: 12) {
+                        ZStack {
+                            Capsule()
+                                .fill(.clear)
+                                .glassEffect(.regular, in: Capsule())
+
+                            tabButtons
+                        }
                     }
                 } else {
                     tabButtons
                         .padding(7)
                         .background(Capsule().fill(.ultraThinMaterial))
-                        .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
                 }
             }
             .contentShape(Capsule())
@@ -214,11 +217,12 @@ struct ContentView: View {
                         }
                     }
             )
-            .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.22), radius: 16, y: 7)
         }
         .frame(height: 66)
         .padding(.horizontal, 12)
-        .padding(.vertical, 4)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
     }
 
     private var tabButtons: some View {
@@ -249,13 +253,22 @@ struct ContentView: View {
                     .minimumScaleFactor(0.8)
             }
             // 使用系统层级前景色，保留 Liquid Glass 的 Vibrancy；未选中项仅轻微降低亮度。
-            .foregroundStyle(.primary)
-            .opacity(selected ? 1.0 : 0.86)
+            .foregroundStyle(Color.white)
+            .opacity(selected ? 1.0 : 0.88)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .background {
                 if selected {
-                    Capsule().fill(Color.white.opacity(0.13))
+                    if #available(iOS 26.0, *) {
+                        Capsule()
+                            .fill(.clear)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .glassEffectID("selected-tab", in: tabGlassAnimation)
+                    } else {
+                        Capsule()
+                            .fill(Color.white.opacity(0.16))
+                            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
+                    }
                 }
             }
         }
