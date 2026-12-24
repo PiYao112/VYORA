@@ -1,4 +1,5 @@
-// !$*UTF8*$!
+
+ // !$*UTF8*$!
 {
 	archiveVersion = 1;
 	classes = {};
@@ -13,10 +14,6 @@
 		A00000000000000000000005 = {isa = PBXBuildFile; fileRef = B00000000000000000000005; };
 		A00000000000000000000006 = {isa = PBXBuildFile; fileRef = B00000000000000000000007; };
 		A00000000000000000000007 = {isa = PBXBuildFile; fileRef = B00000000000000000000008; };
-		A00000000000000000000008 = {isa = PBXBuildFile; fileRef = B00000000000000000000009; };
-		A00000000000000000000009 = {isa = PBXBuildFile; fileRef = B00000000000000000000010; };
-		A00000000000000000000010 = {isa = PBXBuildFile; fileRef = B00000000000000000000011; };
-		A00000000000000000000011 = {isa = PBXBuildFile; fileRef = B00000000000000000000012; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,10 +25,6 @@
 		B00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VYORA.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSourceManager.swift; sourceTree = "<group>"; };
 		B00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineMusicView.swift; sourceTree = "<group>"; };
-		B00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginInstaller.swift; path = CodaPlugins/CodaPluginInstaller.swift; sourceTree = "<group>"; };
-		B00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginRuntime.swift; path = CodaPlugins/CodaPluginRuntime.swift; sourceTree = "<group>"; };
-		B00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginManager.swift; path = CodaPlugins/CodaPluginManager.swift; sourceTree = "<group>"; };
-		B00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginHostView.swift; path = CodaPlugins/CodaPluginHostView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -53,10 +46,6 @@
 				B00000000000000000000004,
 				B00000000000000000000007,
 				B00000000000000000000008,
-				B00000000000000000000009,
-				B00000000000000000000010,
-				B00000000000000000000011,
-				B00000000000000000000012,
 				B00000000000000000000005,
 				D00000000000000000000002,
 			);
@@ -131,10 +120,6 @@
 				A00000000000000000000004,
 				A00000000000000000000006,
 				A00000000000000000000007,
-				A00000000000000000000008,
-				A00000000000000000000009,
-				A00000000000000000000010,
-				A00000000000000000000011,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -205,11 +190,13 @@
 		F00000000000000000000001 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (H00000000000000000000001, H00000000000000000000002,);
+			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		F00000000000000000000002 = {
 			isa = XCConfigurationList;
 			buildConfigurations = (H00000000000000000000003, H00000000000000000000004,);
+			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
