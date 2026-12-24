@@ -1,4 +1,3 @@
-
 import Foundation
 import CryptoKit
 import ZIPFoundation
@@ -102,7 +101,7 @@ final class CodaPluginInstaller {
         )
 
         guard !manifest.id.isEmpty,
-              !manifest.name.isEmpty,
+              !manifest.displayName.isEmpty,
               !manifest.version.isEmpty,
               !manifest.main.isEmpty else {
             throw InstallerError.invalidManifest
