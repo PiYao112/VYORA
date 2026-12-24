@@ -32,7 +32,8 @@ final class CodaPluginWebSessionCenter: ObservableObject {
             completion(["error": "无效的网页地址"])
             return
         }
-        guard presentedController == nil else {
+        guard presentedController == nil,
+              request == nil else {
             completion(["error": "已有网页验证窗口正在打开"])
             return
         }
@@ -85,19 +86,20 @@ final class CodaPluginWebSessionCenter: ObservableObject {
         }
         return controller
     }
+    // MARK: Finish
     func finish(url: String?) {
-        let resultURL = url ?? request?.url.absoluteString ?? ""
+        let controller = presentedController
         let callback = completion
+        let resultURL = url
+            ?? request?.url.absoluteString
+            ?? ""
         completion = nil
         request = nil
         presentedController = nil
-        if let controller = presentedController {
-            controller.dismiss(animated: true)
-        }
-        callback?([
-            "url": resultURL
-        ])
+        controller?.dismiss(animated: true)
+        callback?(["url": resultURL])
     }
+    // MARK: Cancel
     func cancel() {
         let controller = presentedController
         let callback = completion
@@ -105,18 +107,15 @@ final class CodaPluginWebSessionCenter: ObservableObject {
         request = nil
         presentedController = nil
         controller?.dismiss(animated: true)
-        callback?([
-            "error": "用户取消了网页验证"
-        ])
+        callback?(["error": "用户取消了网页验证"])
     }
+    // MARK: Error
     private func finishWithError(_ message: String) {
         let callback = completion
         completion = nil
         request = nil
         presentedController = nil
-        callback?([
-            "error": message
-        ])
+        callback?(["error": message])
     }
 }
 // MARK: - Web Session View
@@ -160,8 +159,8 @@ struct CodaPluginWebSessionView: View {
                     Button {
                         onFinish(
                             currentURL.isEmpty
-                            ? request.url.absoluteString
-                            : currentURL
+                                ? request.url.absoluteString
+                                : currentURL
                         )
                     } label: {
                         Text(request.finishButton ?? "完成")
