@@ -19,6 +19,7 @@
 		A00000000000000000000010 = {isa = PBXBuildFile; fileRef = B00000000000000000000011; };
 		A00000000000000000000011 = {isa = PBXBuildFile; fileRef = B00000000000000000000012; };
 		A00000000000000000000012 = {isa = PBXBuildFile; productRef = X00000000000000000000001; };
+		A00000000000000000000013 = {isa = PBXBuildFile; fileRef = B00000000000000000000013; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +35,7 @@
 		B00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginInstaller.swift; sourceTree = "<group>"; };
 		B00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginManager.swift; sourceTree = "<group>"; };
 		B00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginNetwork.swift; sourceTree = "<group>"; };
+		B00000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginWebSession.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +63,7 @@
 				B00000000000000000000010,
 				B00000000000000000000011,
 				B00000000000000000000012,
+				B00000000000000000000013,
 				B00000000000000000000005,
 				D00000000000000000000002,
 			);
@@ -145,6 +148,7 @@
 				A00000000000000000000009,
 				A00000000000000000000010,
 				A00000000000000000000011,
+				A00000000000000000000013,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
