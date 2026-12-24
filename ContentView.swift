@@ -54,8 +54,7 @@ struct ContentView: View {
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
     @AppStorage("VYORA.backgroundOpacity") private var backgroundOpacity = 0.42
     @AppStorage("VYORA.backgroundBlur") private var backgroundBlur = 8.0
-    @AppStorage("VYORA.theme") private var themeName = "星空紫蓝"
-    @AppStorage("VYORA.displayMode") private var displayMode = "dark"
+    @AppStorage("VYORA.theme") private var themeName = "紫夜"
     @AppStorage("VYORA.glassStrength") private var glassStrength = 0.78
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
@@ -86,21 +85,17 @@ struct ContentView: View {
 
     private var themeColors: [Color] {
         switch themeName {
-        case "冰晶天空":
-            return [Color(red: 0.035, green: 0.16, blue: 0.30), Color(red: 0.08, green: 0.34, blue: 0.48), .black]
-        case "赛博霓虹":
-            return [Color(red: 0.20, green: 0.025, blue: 0.28), Color(red: 0.015, green: 0.22, blue: 0.27), .black]
-        case "极光翡翠":
-            return [Color(red: 0.015, green: 0.22, blue: 0.19), Color(red: 0.025, green: 0.12, blue: 0.20), .black]
-        case "深空星球":
-            return [Color(red: 0.055, green: 0.075, blue: 0.22), Color(red: 0.025, green: 0.12, blue: 0.25), .black]
-        case "幻彩紫莲":
-            return [Color(red: 0.24, green: 0.045, blue: 0.24), Color(red: 0.12, green: 0.055, blue: 0.30), .black]
-        // 兼容旧版本保存的主题名称“紫夜”。
-        case "紫夜", "星空紫蓝":
-            return [Color(red: 0.10, green: 0.055, blue: 0.23), Color(red: 0.035, green: 0.055, blue: 0.16), .black]
+        case "海蓝":
+            return [Color(red: 0.025, green: 0.10, blue: 0.20),
+                    Color(red: 0.025, green: 0.22, blue: 0.30), .black]
+        case "玫瑰":
+            return [Color(red: 0.20, green: 0.055, blue: 0.16),
+                    Color(red: 0.20, green: 0.035, blue: 0.12), .black]
+        case "纯黑":
+            return [.black, Color(white: 0.045), .black]
         default:
-            return [Color(red: 0.10, green: 0.055, blue: 0.23), Color(red: 0.035, green: 0.055, blue: 0.16), .black]
+            return [Color(red: 0.10, green: 0.055, blue: 0.23),
+                    Color(red: 0.035, green: 0.055, blue: 0.16), .black]
         }
     }
 
@@ -108,33 +103,15 @@ struct ContentView: View {
         ZStack {
             backgroundView
 
-            TabView(selection: $selectedTab) {
-                playerPage
-                    .tabItem { Label("播放", systemImage: "play.circle.fill") }
-                    .tag(VYORATab.player)
-
-                MusicLibraryView()
-                    .environmentObject(audio)
-                    .tabItem { Label("音乐库", systemImage: "music.note.list") }
-                    .tag(VYORATab.library)
-
-                visualizerTab
-                    .tabItem { Label("可视化", systemImage: "waveform.path") }
-                    .tag(VYORATab.visualizer)
-
-                equalizerTab
-                    .tabItem { Label("均衡器", systemImage: "slider.horizontal.3") }
-                    .tag(VYORATab.equalizer)
-
-                CodaPluginHostView()
-                    .tabItem { Label("音乐源", systemImage: "waveform") }
-                    .tag(VYORATab.plugins)
-
-                settingsView
-                    .tabItem { Label("设置", systemImage: "gearshape.fill") }
-                    .tag(VYORATab.settings)
-            }
-            .tint(vyoraAccent)
+            selectedPage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    floatingTabBar
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                        .padding(.bottom, 5)
+                }
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selectedTab)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -152,6 +129,7 @@ struct ContentView: View {
         .sheet(isPresented: $showingOnlineMusic) {
             OnlineMusicView()
                 .environmentObject(musicSourceManager)
+                .preferredColorScheme(.dark)
         }
         .alert("VYORA", isPresented: $showingMessage) {
             Button("好的", role: .cancel) { }
@@ -180,45 +158,161 @@ struct ContentView: View {
             visualizerStyle = VisualizerStyle(rawValue: savedVisualizerStyle) ?? .spectrum
         }
         .onChange(of: backgroundPath) { _ in loadBackgroundImage() }
-        .preferredColorScheme(displayMode == "dark" ? .dark : displayMode == "light" ? .light : nil)
+        .preferredColorScheme(.dark)
     }
 
     // MARK: - 播放主页
 
+    @ViewBuilder
+    private var selectedPage: some View {
+        switch selectedTab {
+        case .player:
+            playerPage
+        case .library:
+            MusicLibraryView().environmentObject(audio)
+        case .visualizer:
+            visualizerTab
+        case .equalizer:
+            equalizerTab
+        case .plugins:
+            CodaPluginHostView()
+        case .settings:
+            settingsView
+        }
+    }
+
+    private var floatingTabBar: some View {
+        HStack(spacing: 3) {
+            tabBarItem(.player, title: "播放", icon: "play.circle.fill")
+            tabBarItem(.library, title: "曲库", icon: "music.note.list")
+            tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
+            tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
+            tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
+            tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 8)
+        .background {
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Capsule(style: .continuous)
+                        .fill(LinearGradient(colors: [.white.opacity(0.13), .clear, vyoraAccent.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .overlay { Capsule(style: .continuous).stroke(.white.opacity(0.23), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.32), radius: 20, y: 8)
+        }
+    }
+
+    private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
+        let isSelected = selectedTab == tab
+        return Button {
+            selectedTab = tab
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
+                Text(title)
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(isSelected ? .white : .white.opacity(0.55))
+            .frame(maxWidth: .infinity)
+            .frame(height: 43)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(LinearGradient(colors: [vyoraAccent.opacity(0.72), .blue.opacity(0.34)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .overlay { RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.28), lineWidth: 1) }
+                        .shadow(color: vyoraAccent.opacity(0.28), radius: 10, y: 3)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var playerPage: some View {
         GeometryReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
-                    header
-                    compactVisualizerCard
+                VStack(spacing: 19) {
+                    playerHeader
                     nowPlayingCard(availableHeight: proxy.size.height)
                     playbackControls
+                    quickActionsPanel
                     volumeCard
-
-                    actionButton(
-                        title: "导入音乐",
-                        icon: "plus.circle.fill",
-                        tint: .purple
-                    ) {
-                        showingImporter = true
-                    }
-                    .disabled(isImporting)
-
-                    actionButton(
-                        title: "在线音乐",
-                        icon: "globe",
-                        tint: .cyan
-                    ) {
-                        showingOnlineMusic = true
-                    }
+                    compactVisualizerCard
                 }
                 .padding(.horizontal, 18)
-                .padding(.top, 12)
-                .padding(.bottom, 28)
+                .padding(.top, 13)
+                .padding(.bottom, 24)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private var playerHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: "waveform.circle.fill")
+                        .font(.system(size: 25, weight: .bold))
+                        .foregroundStyle(LinearGradient(colors: [.cyan, vyoraAccent, .pink], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Text("VYORA")
+                        .font(.system(size: 28, weight: .black, design: .rounded))
+                        .tracking(2.4)
+                        .foregroundStyle(.white)
+                }
+                Text("YOUR MUSIC · YOUR UNIVERSE")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(2.1)
+                    .foregroundStyle(.white.opacity(0.48))
+            }
+            Spacer()
+            Button { showingAbout = true } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 45, height: 45)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay { Circle().stroke(.white.opacity(0.22), lineWidth: 1) }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var quickActionsPanel: some View {
+        HStack(spacing: 10) {
+            quickAction(title: "导入音乐", subtitle: "本地文件", icon: "plus", tint: .purple) {
+                showingImporter = true
+            }
+            quickAction(title: "在线音乐", subtitle: "音乐源", icon: "globe", tint: .cyan) {
+                showingOnlineMusic = true
+            }
+            quickAction(title: "我的曲库", subtitle: "全部歌曲", icon: "music.note.list", tint: .pink) {
+                selectedTab = .library
+            }
+        }
+    }
+
+    private func quickAction(title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(tint)
+                    .frame(width: 34, height: 34)
+                    .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 11))
+                Text(title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                Text(subtitle).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.48))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 19).stroke(.white.opacity(0.15), lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .disabled(isImporting && title == "导入音乐")
     }
 
     private func actionButton(
@@ -416,114 +510,119 @@ struct ContentView: View {
     }
 
     private func nowPlayingCard(availableHeight: CGFloat) -> some View {
-        let artworkHeight = min(max(availableHeight * 0.25, 155), 235)
+        let discSize = min(max(availableHeight * 0.34, 190), 258)
 
-        return glassCard(radius: 30) {
-            VStack(spacing: 16) {
-                HStack {
+        return VStack(spacing: 17) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("NOW PLAYING")
                         .font(.system(size: 10, weight: .black))
                         .tracking(2.4)
                         .foregroundStyle(vyoraAccent)
-                    Spacer()
-                    Circle()
-                        .fill(audio.isPlaying ? .mint : .white.opacity(0.35))
-                        .frame(width: 7, height: 7)
-                    Text(audio.isPlaying ? "PLAYING" : "READY")
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.62))
-                }
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 25, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.38, green: 0.24, blue: 0.75),
-                                    Color(red: 0.13, green: 0.16, blue: 0.40),
-                                    Color(red: 0.06, green: 0.08, blue: 0.20)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    Circle()
-                        .fill(.purple.opacity(0.35))
-                        .frame(width: 160, height: 160)
-                        .blur(radius: 35)
-                    ForEach([24.0, 47.0, 70.0], id: \.self) { inset in
-                        Circle()
-                            .stroke(.white.opacity(inset == 24 ? 0.13 : 0.09), lineWidth: 1)
-                            .padding(inset)
-                    }
-                    VStack(spacing: 12) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 58, weight: .ultraLight))
-                            .foregroundStyle(.white.opacity(0.92))
-                        Image(systemName: "music.note")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    VStack {
-                        HStack {
-                            Image(systemName: "sparkle")
-                            Spacer()
-                            Image(systemName: "sparkle")
-                        }
-                        Spacer()
-                        HStack {
-                            Image(systemName: "circle.hexagongrid.fill")
-                            Spacer()
-                            Image(systemName: "circle.hexagongrid.fill")
-                        }
-                    }
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.25))
-                    .padding(18)
-                }
-                .frame(height: artworkHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 25, style: .continuous)
-                        .stroke(.white.opacity(0.22), lineWidth: 1)
-                }
-                .shadow(color: .purple.opacity(0.22), radius: 18, y: 8)
-
-                VStack(spacing: 5) {
-                    Text(audio.title)
-                        .font(.system(size: 23, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.78)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                    Text(audio.isPlaying ? "正在播放" : "准备播放")
-                        .font(.system(size: 12, weight: .medium))
+                    Text("沉浸式聆听空间")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.48))
                 }
+                Spacer()
+                HStack(spacing: 6) {
+                    Circle().fill(audio.isPlaying ? .mint : .white.opacity(0.35)).frame(width: 7, height: 7)
+                    Text(audio.isPlaying ? "LIVE" : "READY")
+                        .font(.system(size: 9, weight: .black)).tracking(1.3)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .padding(.horizontal, 11).padding(.vertical, 8)
+                .background(.white.opacity(0.07), in: Capsule())
+            }
 
-                VStack(spacing: 7) {
-                    Slider(
-                        value: Binding(
-                            get: { audio.currentTime },
-                            set: { audio.seek(to: $0) }
-                        ),
-                        in: 0...max(audio.duration, 0.01)
-                    )
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [vyoraAccent.opacity(0.42), .blue.opacity(0.18), .clear], center: .center, startRadius: 35, endRadius: discSize * 0.72))
+                    .frame(width: discSize * 1.42, height: discSize * 1.42)
+                    .blur(radius: 13)
+                vinylDisc(size: discSize)
+                    .rotationEffect(.degrees(audio.isPlaying ? 360 : 0))
+                    .animation(audio.isPlaying ? .linear(duration: 18).repeatForever(autoreverses: false) : .easeOut(duration: 0.35), value: audio.isPlaying)
+                Circle()
+                    .stroke(LinearGradient(colors: [.white.opacity(0.7), .cyan.opacity(0.18), .purple.opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    .frame(width: discSize + 12, height: discSize + 12)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: discSize + 20)
+            .padding(.vertical, 1)
+
+            VStack(spacing: 6) {
+                Text(audio.title.isEmpty ? "还没有播放歌曲" : audio.title)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                Text(audio.isPlaying ? "正在播放 · VYORA PLAYER" : "选择一首音乐，开启你的声音宇宙")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.48))
+                    .lineLimit(1)
+            }
+
+            VStack(spacing: 7) {
+                Slider(value: Binding(get: { audio.currentTime }, set: { audio.seek(to: $0) }), in: 0...max(audio.duration, 0.01))
                     .tint(vyoraAccent)
                     .disabled(audio.duration <= 0)
-
-                    HStack {
-                        Text(audio.formatted(audio.currentTime))
-                        Spacer()
-                        Text(audio.formatted(audio.duration))
-                    }
-                    .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.58))
+                HStack {
+                    Text(audio.formatted(audio.currentTime))
+                    Spacer()
+                    Text(audio.formatted(audio.duration))
                 }
+                .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.55))
             }
         }
+        .padding(.horizontal, 19)
+        .padding(.vertical, 19)
+        .background {
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                        .fill(LinearGradient(colors: [vyoraAccent.opacity(0.14), .blue.opacity(0.055), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .stroke(LinearGradient(colors: [.white.opacity(0.34), .white.opacity(0.07), vyoraAccent.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+        }
+        .shadow(color: .purple.opacity(0.13), radius: 25, y: 12)
+    }
+
+    private func vinylDisc(size: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(LinearGradient(colors: [Color(white: 0.20), Color(white: 0.035), Color(white: 0.13), .black], startPoint: .topLeading, endPoint: .bottomTrailing))
+            ForEach(0..<11, id: \.self) { index in
+                Circle()
+                    .stroke(.white.opacity(index.isMultiple(of: 2) ? 0.105 : 0.045), lineWidth: 0.8)
+                    .padding(CGFloat(index) * size * 0.034 + size * 0.035)
+            }
+            Circle().fill(RadialGradient(colors: [.white.opacity(0.13), .clear], center: .topLeading, startRadius: 2, endRadius: size * 0.75))
+            Circle()
+                .fill(LinearGradient(colors: [Color(red: 0.60, green: 0.38, blue: 1), Color(red: 0.16, green: 0.54, blue: 0.95), Color(red: 0.92, green: 0.36, blue: 0.77)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: size * 0.37, height: size * 0.37)
+                .overlay {
+                    VStack(spacing: 3) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: size * 0.105, weight: .bold))
+                        Text("VYORA")
+                            .font(.system(size: size * 0.045, weight: .black, design: .rounded))
+                            .tracking(1.2)
+                    }
+                    .foregroundStyle(.white.opacity(0.94))
+                }
+                .overlay { Circle().stroke(.white.opacity(0.42), lineWidth: 1) }
+            Circle().fill(.white.opacity(0.9)).frame(width: 5, height: 5)
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay { Circle().stroke(.white.opacity(0.2), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
     }
 
     // 一体式悬浮液态玻璃播放控制栏
@@ -829,26 +928,12 @@ struct ContentView: View {
                     }
 
                     settingsSection("外观主题", icon: "paintpalette") {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            themeButton("星空紫蓝", colors: [.purple, .indigo, .black])
-                            themeButton("冰晶天空", colors: [.cyan, .blue, .black])
-                            themeButton("赛博霓虹", colors: [.pink, .cyan, .black])
-                            themeButton("极光翡翠", colors: [.mint, .teal, .black])
-                            themeButton("深空星球", colors: [.indigo, .blue, .black])
-                            themeButton("幻彩紫莲", colors: [.purple, .pink, .black])
+                        HStack(spacing: 10) {
+                            themeButton("紫夜", colors: [.purple, .indigo, .black])
+                            themeButton("海蓝", colors: [.blue, .teal, .black])
+                            themeButton("玫瑰", colors: [.pink, .purple, .black])
+                            themeButton("纯黑", colors: [.black, .gray, .black])
                         }
-                    }
-
-                    settingsSection("显示模式", icon: "circle.lefthalf.filled") {
-                        Picker("显示模式", selection: $displayMode) {
-                            Text("深色").tag("dark")
-                            Text("浅色").tag("light")
-                            Text("跟随系统").tag("system")
-                        }
-                        .pickerStyle(.segmented)
-                        Text("显示模式会自动保存。部分页面目前仍采用深色玻璃视觉样式。")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.55))
                     }
 
                     settingsSection("自定义背景", icon: "photo") {
@@ -916,7 +1001,7 @@ struct ContentView: View {
                     }
 
                     Button("恢复默认外观") {
-                        themeName = "星空紫蓝"
+                        themeName = "紫夜"
                         backgroundOpacity = 0.42
                         backgroundBlur = 8
                         glassStrength = 0.78
@@ -1294,6 +1379,7 @@ struct VisualizerFullScreenView: View {
             .padding(.top, 20)
         }
         .onAppear { style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum }
+        .preferredColorScheme(.dark)
     }
 }
 
