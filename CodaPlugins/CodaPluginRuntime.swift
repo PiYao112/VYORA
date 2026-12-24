@@ -1,0 +1,246 @@
+
+import Foundation
+import JavaScriptCore
+import CryptoKit
+
+struct CodaPluginManifest: Decodable {
+    let id: String
+    let name: String
+    let version: String
+    let main: String
+    let permissions: [String]?
+    let hosts: [String]?
+}
+
+struct CodaRegisteredSource: Identifiable {
+    let id: String
+    let name: String
+    let description: String
+}
+
+final class CodaPluginRuntime: NSObject {
+
+    private(set) var manifest: CodaPluginManifest?
+    private(set) var registeredSources: [CodaRegisteredSource] = []
+
+    private var jsContext: JSContext?
+    private var pluginDirectory: URL?
+
+    var onLog: ((String) -> Void)?
+
+    func loadPlugin(from directory: URL) throws {
+        let manifestURL = directory.appendingPathComponent("plugin.json")
+
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else {
+            throw PluginError.manifestNotFound
+        }
+
+        let manifestData = try Data(contentsOf: manifestURL)
+
+        let decodedManifest = try JSONDecoder().decode(
+            CodaPluginManifest.self,
+            from: manifestData
+        )
+
+        guard !decodedManifest.id.isEmpty,
+              !decodedManifest.name.isEmpty,
+              !decodedManifest.main.isEmpty else {
+            throw PluginError.invalidManifest
+        }
+
+        let mainURL = directory
+            .appendingPathComponent(decodedManifest.main)
+            .standardizedFileURL
+
+        let rootPath = directory.standardizedFileURL.path
+
+        guard mainURL.path.hasPrefix(rootPath + "/") else {
+            throw PluginError.invalidMainPath
+        }
+
+        guard FileManager.default.fileExists(atPath: mainURL.path) else {
+            throw PluginError.mainScriptNotFound
+        }
+
+        let script = try String(
+            contentsOf: mainURL,
+            encoding: .utf8
+        )
+
+        manifest = decodedManifest
+        pluginDirectory = directory
+        registeredSources.removeAll()
+
+        try executePlugin(script)
+
+        log("插件加载完成：\(decodedManifest.name)")
+    }
+
+    private func executePlugin(_ script: String) throws {
+        guard let context = JSContext() else {
+            throw PluginError.javascriptUnavailable
+        }
+
+        jsContext = context
+
+        context.exceptionHandler = { [weak self] _, exception in
+            let message = exception?.toString() ?? "未知 JavaScript 错误"
+            self?.log("JavaScript 错误：\(message)")
+        }
+
+        let registerSource: @convention(block) (JSValue) -> Void = {
+            [weak self] value in
+
+            guard let self,
+                  let dictionary = value.toDictionary() as? [String: Any] else {
+                return
+            }
+
+            let id = dictionary["id"] as? String ?? UUID().uuidString
+            let name = dictionary["name"] as? String ?? "未命名音乐源"
+            let description = dictionary["description"] as? String ?? ""
+
+            let source = CodaRegisteredSource(
+                id: id,
+                name: name,
+                description: description
+            )
+
+            if !self.registeredSources.contains(where: { $0.id == id }) {
+                self.registeredSources.append(source)
+                self.log("注册音乐源：\(name)")
+            }
+        }
+
+        context.setObject(
+            registerSource,
+            forKeyedSubscript: "__codaRegisterSource" as NSString
+        )
+
+        let bootstrap = """
+        var module = { exports: {} };
+        var exports = module.exports;
+
+        var coda = {
+            sources: {
+                register: function(source) {
+                    if (typeof source !== "object" || source === null) {
+                        throw new Error("Invalid music source");
+                    }
+                    __codaRegisterSource(source);
+                }
+            },
+
+            plugin: {
+                log: function(message) {
+                    console.log(String(message));
+                }
+            }
+        };
+
+        var console = {
+            log: function(message) {},
+            error: function(message) {}
+        };
+        """
+
+        context.evaluateScript(bootstrap)
+
+        if let exception = context.exception {
+            throw PluginError.javascriptExecution(exception.toString())
+        }
+
+        context.evaluateScript(script)
+
+        if let exception = context.exception {
+            throw PluginError.javascriptExecution(exception.toString())
+        }
+
+        let activateScript = """
+        (function() {
+            if (
+                module &&
+                module.exports &&
+                typeof module.exports.activate === "function"
+            ) {
+                module.exports.activate(coda);
+                return true;
+            }
+            return false;
+        })();
+        """
+
+        let result = context.evaluateScript(activateScript)
+
+        if let exception = context.exception {
+            throw PluginError.javascriptExecution(exception.toString())
+        }
+
+        guard result?.toBool() == true else {
+            log("提示：插件没有提供 activate 入口")
+            return
+        }
+
+        log("JavaScript 插件入口执行完成")
+    }
+
+    static func sha256(of fileURL: URL) throws -> String {
+        let data = try Data(contentsOf: fileURL)
+        let digest = SHA256.hash(data: data)
+
+        return digest.map {
+            String(format: "%02x", $0)
+        }.joined()
+    }
+
+    static func verifySHA256(
+        fileURL: URL,
+        expected: String
+    ) throws -> Bool {
+        let actual = try sha256(of: fileURL)
+        return actual.lowercased() == expected.lowercased()
+    }
+
+    func unloadPlugin() {
+        jsContext = nil
+        manifest = nil
+        pluginDirectory = nil
+        registeredSources.removeAll()
+        log("插件已卸载")
+    }
+
+    var isLoaded: Bool {
+        jsContext != nil && manifest != nil
+    }
+
+    private func log(_ message: String) {
+        onLog?(message)
+        print("[VYORA Coda] \(message)")
+    }
+}
+
+enum PluginError: LocalizedError {
+    case manifestNotFound
+    case invalidManifest
+    case invalidMainPath
+    case mainScriptNotFound
+    case javascriptUnavailable
+    case javascriptExecution(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .manifestNotFound:
+            return "找不到 plugin.json"
+        case .invalidManifest:
+            return "插件清单格式不正确"
+        case .invalidMainPath:
+            return "插件入口路径不合法"
+        case .mainScriptNotFound:
+            return "找不到插件入口脚本"
+        case .javascriptUnavailable:
+            return "无法创建 JavaScriptCore 环境"
+        case .javascriptExecution(let message):
+            return "插件执行失败：\(message)"
+        }
+    }
+}
