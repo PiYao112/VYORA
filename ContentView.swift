@@ -178,7 +178,7 @@ struct ContentView: View {
         }
     }
 
-    // 六项固定底栏：采用系统 Tab Bar 的平整布局，避免原生 TabView 超过五项时出现“更多”。
+    // 六项固定底栏：兼容 iOS 16 的液态玻璃材质，不依赖 iOS 26 glassEffect API。
     private var floatingTabBar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -193,12 +193,24 @@ struct ContentView: View {
             .padding(.top, 9)
             .padding(.bottom, 7)
         }
-        // iOS 26 Liquid Glass is applied to the complete six-item bar,
-        // not to six separate floating buttons.
-        .glassEffect(
-            .regular.tint(vyoraAccent.opacity(0.16)),
-            in: RoundedRectangle(cornerRadius: 25, style: .continuous)
-        )
+        .background {
+            RoundedRectangle(cornerRadius: 25, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 25, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    vyoraAccent.opacity(0.17),
+                                    Color.blue.opacity(0.07),
+                                    Color.white.opacity(0.025)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+        }
         .overlay {
             RoundedRectangle(cornerRadius: 25, style: .continuous)
                 .strokeBorder(
@@ -215,6 +227,7 @@ struct ContentView: View {
                 )
                 .allowsHitTesting(false)
         }
+        .shadow(color: .black.opacity(0.22), radius: 16, y: 7)
         .padding(.horizontal, 10)
         .padding(.top, 5)
         .padding(.bottom, 4)
