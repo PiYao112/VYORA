@@ -179,45 +179,66 @@ struct ContentView: View {
         }
     }
 
-    // 六项全息 Liquid Glass 导航：紫蓝霓虹、悬浮透明面板、选中玻璃滑动。
+    // 六项 Liquid Glass 导航：系统材质、分层透明与中性白色高光描边。
+    // iOS 26+ 使用原生玻璃效果；iOS 16–25 使用 Ultra Thin Material 兼容呈现。
     @ViewBuilder
     private var floatingTabBar: some View {
         GeometryReader { geo in
             Group {
                 if #available(iOS 26.0, *) {
-                    GlassEffectContainer(spacing: 12) {
+                    GlassEffectContainer(spacing: 10) {
                         tabButtons
                     }
                     .padding(7)
                     .background {
                         Capsule()
-                            .fill(vyoraAccent.opacity(0.20))
-                            .blur(radius: 18)
-                            .padding(-5)
-                    }
-                    .background {
-                        Capsule()
                             .fill(.clear)
-                            .glassEffect(
-                                .regular.tint(vyoraAccent.opacity(0.14)).interactive(),
-                                in: Capsule()
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                    }
+                    .overlay {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .white.opacity(0.13), location: 0),
+                                        .init(color: .white.opacity(0.045), location: 0.48),
+                                        .init(color: .clear, location: 1)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
+                            .allowsHitTesting(false)
                     }
                     .overlay {
                         Capsule()
                             .stroke(
                                 LinearGradient(
                                     colors: [
-                                        .white.opacity(0.52),
-                                        vyoraAccent.opacity(0.42),
-                                        Color.cyan.opacity(0.20),
-                                        .white.opacity(0.12)
+                                        .white.opacity(0.68),
+                                        .white.opacity(0.24),
+                                        .white.opacity(0.10),
+                                        .white.opacity(0.34)
                                     ],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
-                                lineWidth: 0.8
+                                lineWidth: 0.85
                             )
+                            .allowsHitTesting(false)
+                    }
+                    .overlay(alignment: .top) {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.72), .white.opacity(0.20), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(height: 1.15)
+                            .padding(.horizontal, 27)
+                            .padding(.top, 1)
                             .allowsHitTesting(false)
                     }
                 } else {
@@ -228,38 +249,42 @@ struct ContentView: View {
                                 Capsule().fill(.ultraThinMaterial)
                                 Capsule().fill(
                                     LinearGradient(
-                                        colors: [
-                                            .white.opacity(0.17),
-                                            vyoraAccent.opacity(0.13),
-                                            Color.blue.opacity(0.09),
-                                            .black.opacity(0.12)
+                                        stops: [
+                                            .init(color: .white.opacity(0.16), location: 0),
+                                            .init(color: .white.opacity(0.055), location: 0.52),
+                                            .init(color: .black.opacity(0.10), location: 1)
                                         ],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
                                 )
-                                Capsule().stroke(
+                            }
+                        }
+                        .overlay {
+                            Capsule()
+                                .stroke(
                                     LinearGradient(
-                                        colors: [.white.opacity(0.62), vyoraAccent.opacity(0.38), .white.opacity(0.12)],
+                                        colors: [.white.opacity(0.64), .white.opacity(0.22), .white.opacity(0.12)],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     ),
                                     lineWidth: 0.9
                                 )
-                            }
+                                .allowsHitTesting(false)
                         }
                         .overlay(alignment: .top) {
                             Capsule()
                                 .fill(
                                     LinearGradient(
-                                        colors: [.white.opacity(0.58), .white.opacity(0.10), .clear],
+                                        colors: [.white.opacity(0.70), .white.opacity(0.18), .clear],
                                         startPoint: .leading,
                                         endPoint: .trailing
                                     )
                                 )
                                 .frame(height: 1.2)
-                                .padding(.horizontal, 25)
+                                .padding(.horizontal, 27)
                                 .padding(.top, 1)
+                                .allowsHitTesting(false)
                         }
                 }
             }
@@ -279,9 +304,7 @@ struct ContentView: View {
                         }
                     }
             )
-            .shadow(color: vyoraAccent.opacity(0.30), radius: 17, y: 2)
-            .shadow(color: Color.blue.opacity(0.14), radius: 22, y: 5)
-            .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.24), radius: 18, y: 8)
         }
         .frame(height: 66)
         .padding(.horizontal, 12)
@@ -324,10 +347,10 @@ struct ContentView: View {
                     if #available(iOS 26.0, *) {
                         Capsule()
                             .fill(.clear)
-                            .glassEffect(
-                                .regular.tint(vyoraAccent.opacity(0.26)).interactive(),
-                                in: Capsule()
-                            )
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .overlay {
+                                Capsule().stroke(.white.opacity(0.42), lineWidth: 0.75)
+                            }
                             .glassEffectID("selected-tab", in: tabGlassAnimation)
                     } else {
                         Capsule()
@@ -335,21 +358,16 @@ struct ContentView: View {
                             .overlay {
                                 Capsule().fill(
                                     LinearGradient(
-                                        colors: [
-                                            .white.opacity(0.27),
-                                            vyoraAccent.opacity(0.25),
-                                            Color.blue.opacity(0.12)
-                                        ],
+                                        colors: [.white.opacity(0.22), .white.opacity(0.08), .clear],
                                         startPoint: .topLeading,
                                         endPoint: .bottomTrailing
                                     )
                                 )
                             }
                             .overlay {
-                                Capsule().stroke(.white.opacity(0.58), lineWidth: 0.9)
+                                Capsule().stroke(.white.opacity(0.54), lineWidth: 0.85)
                             }
                             .matchedGeometryEffect(id: "selected-tab-fallback", in: tabGlassAnimation)
-                            .shadow(color: vyoraAccent.opacity(0.30), radius: 9, y: 2)
                     }
                 }
             }
