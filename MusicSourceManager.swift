@@ -1,4 +1,3 @@
-
 import Foundation
 import Combine
 
@@ -23,14 +22,37 @@ struct MusicSource: Identifiable, Codable, Equatable {
     }
 }
 
+// MARK: - Coda 插件模型
+
+struct CodaPlugin: Identifiable, Decodable, Hashable {
+    let id: String
+    let name: String
+    let version: String
+    let description: String?
+    let author: String?
+    let url: String?
+    let sha256: String?
+}
+
+struct CodaPluginIndex: Decodable {
+    let name: String?
+    let plugins: [CodaPlugin]
+}
+
+// MARK: - Music Source Manager
+
 @MainActor
 final class MusicSourceManager: ObservableObject {
 
     @Published private(set) var sources: [MusicSource] = []
 
+    @Published private(set) var catalogPlugins: [CodaPlugin] = []
+    @Published private(set) var catalogSourceName = ""
+    @Published private(set) var catalogStatus = ""
+    @Published private(set) var isLoadingCatalog = false
+
     private let storageKey = "VYORA_MUSIC_SOURCES"
 
-    // 默认音乐源
     private let defaultSourceName = "Coda 音乐插件源"
 
     private let defaultSourceURL =
@@ -41,7 +63,8 @@ final class MusicSourceManager: ObservableObject {
         addDefaultSourceIfNeeded()
     }
 
-    // 自动添加默认音乐源
+    // MARK: - 默认音乐源
+
     private func addDefaultSourceIfNeeded() {
         let exists = sources.contains {
             $0.url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,7 +84,8 @@ final class MusicSourceManager: ObservableObject {
         saveSources()
     }
 
-    // 添加音乐源
+    // MARK: - 添加音乐源
+
     func addSource(name: String, url: String) throws {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,13 +116,15 @@ final class MusicSourceManager: ObservableObject {
         saveSources()
     }
 
-    // 删除音乐源
+    // MARK: - 删除音乐源
+
     func deleteSource(id: UUID) {
         sources.removeAll { $0.id == id }
         saveSources()
     }
 
-    // 启用或停用音乐源
+    // MARK: - 启用或停用
+
     func toggleSource(id: UUID) {
         guard let index = sources.firstIndex(where: {
             $0.id == id
@@ -110,7 +136,8 @@ final class MusicSourceManager: ObservableObject {
         saveSources()
     }
 
-    // 测试音乐源连接
+    // MARK: - 测试连接
+
     func testSource(id: UUID) async {
         guard let index = sources.firstIndex(where: {
             $0.id == id
@@ -157,10 +184,87 @@ final class MusicSourceManager: ObservableObject {
         }
     }
 
-    // 获取已启用的音乐源
+    // MARK: - 读取 Coda 插件目录
+
+    func loadPluginCatalog(sourceID: UUID) async {
+
+        guard let source = sources.first(where: {
+            $0.id == sourceID
+        }) else {
+            catalogStatus = "找不到音乐源"
+            return
+        }
+
+        guard source.isEnabled else {
+            catalogStatus = "请先启用这个音乐源"
+            return
+        }
+
+        guard let url = URL(string: source.url) else {
+            catalogStatus = "音乐源网址无效"
+            return
+        }
+
+        isLoadingCatalog = true
+        catalogStatus = "正在读取插件目录..."
+
+        defer {
+            isLoadingCatalog = false
+        }
+
+        do {
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 25
+            request.setValue(
+                "application/json",
+                forHTTPHeaderField: "Accept"
+            )
+
+            let (data, response) = try await URLSession.shared.data(
+                for: request
+            )
+
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw CatalogError.invalidResponse
+            }
+
+            guard (200...299).contains(httpResponse.statusCode) else {
+                throw CatalogError.serverError(httpResponse.statusCode)
+            }
+
+            let index = try JSONDecoder().decode(
+                CodaPluginIndex.self,
+                from: data
+            )
+
+            catalogPlugins = index.plugins
+            catalogSourceName = index.name ?? source.name
+
+            catalogStatus = "读取成功，共发现 \(index.plugins.count) 个插件"
+
+            updateStatus(
+                id: sourceID,
+                text: "目录读取成功"
+            )
+
+        } catch let error as CatalogError {
+            catalogStatus = error.localizedDescription
+            catalogPlugins = []
+
+        } catch {
+            catalogPlugins = []
+            catalogStatus = "读取失败：\(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - 已启用的音乐源
+
     var enabledSources: [MusicSource] {
         sources.filter { $0.isEnabled }
     }
+
+    // MARK: - 状态更新
 
     private func updateStatus(id: UUID, text: String) {
         guard let index = sources.firstIndex(where: {
@@ -173,7 +277,8 @@ final class MusicSourceManager: ObservableObject {
         saveSources()
     }
 
-    // 保存
+    // MARK: - 保存
+
     private func saveSources() {
         do {
             let data = try JSONEncoder().encode(sources)
@@ -183,7 +288,8 @@ final class MusicSourceManager: ObservableObject {
         }
     }
 
-    // 读取
+    // MARK: - 读取
+
     private func loadSources() {
         guard
             let data = UserDefaults.standard.data(forKey: storageKey),
@@ -198,6 +304,8 @@ final class MusicSourceManager: ObservableObject {
         sources = savedSources
     }
 
+    // MARK: - 错误
+
     enum SourceError: LocalizedError {
         case emptyName
         case invalidURL
@@ -211,6 +319,20 @@ final class MusicSourceManager: ObservableObject {
                 return "请输入有效的 HTTP 或 HTTPS 网址"
             case .duplicateURL:
                 return "这个音乐源已经添加过了"
+            }
+        }
+    }
+
+    enum CatalogError: LocalizedError {
+        case invalidResponse
+        case serverError(Int)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidResponse:
+                return "服务器响应无效"
+            case .serverError(let code):
+                return "服务器返回错误：\(code)"
             }
         }
     }
