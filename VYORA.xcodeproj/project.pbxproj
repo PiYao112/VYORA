@@ -1,5 +1,5 @@
 
-// !$*UTF8*$!
+ // !$*UTF8*$!
 {
 	archiveVersion = 1;
 	classes = {};
@@ -14,13 +14,6 @@
 		A00000000000000000000005 = {isa = PBXBuildFile; fileRef = B00000000000000000000005; };
 		A00000000000000000000006 = {isa = PBXBuildFile; fileRef = B00000000000000000000007; };
 		A00000000000000000000007 = {isa = PBXBuildFile; fileRef = B00000000000000000000008; };
-		A00000000000000000000008 = {isa = PBXBuildFile; fileRef = B00000000000000000000009; };
-		A00000000000000000000009 = {isa = PBXBuildFile; fileRef = B00000000000000000000010; };
-		A00000000000000000000010 = {isa = PBXBuildFile; fileRef = B00000000000000000000011; };
-		A00000000000000000000011 = {isa = PBXBuildFile; fileRef = B00000000000000000000012; };
-		A00000000000000000000012 = {isa = PBXBuildFile; productRef = X00000000000000000000001; };
-		A00000000000000000000013 = {isa = PBXBuildFile; fileRef = B00000000000000000000013; };
-		A00000000000000000000014 = {isa = PBXBuildFile; fileRef = B00000000000000000000014; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,21 +25,13 @@
 		B00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VYORA.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B00000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSourceManager.swift; sourceTree = "<group>"; };
 		B00000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineMusicView.swift; sourceTree = "<group>"; };
-		B00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginRuntime.swift; sourceTree = "<group>"; };
-		B00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginInstaller.swift; sourceTree = "<group>"; };
-		B00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginManager.swift; sourceTree = "<group>"; };
-		B00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginNetwork.swift; sourceTree = "<group>"; };
-		B00000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPluginWebSession.swift; sourceTree = "<group>"; };
-		B00000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodaPlugins/CodaPluginHostView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		C00000000000000000000002 = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = (
-				A00000000000000000000012,
-			);
+			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -61,12 +46,6 @@
 				B00000000000000000000004,
 				B00000000000000000000007,
 				B00000000000000000000008,
-				B00000000000000000000009,
-				B00000000000000000000010,
-				B00000000000000000000011,
-				B00000000000000000000012,
-				B00000000000000000000013,
-				B00000000000000000000014,
 				B00000000000000000000005,
 				D00000000000000000000002,
 			);
@@ -92,9 +71,6 @@
 			buildRules = ();
 			dependencies = ();
 			name = VYORA;
-			packageProductDependencies = (
-				X00000000000000000000001,
-			);
 			productName = VYORA;
 			productReference = B00000000000000000000006;
 			productType = "com.apple.product-type.application";
@@ -117,9 +93,6 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (en, Base,);
 			mainGroup = D00000000000000000000001;
-			packageReferences = (
-				Y00000000000000000000001,
-			);
 			productRefGroup = D00000000000000000000002;
 			projectDirPath = "";
 			projectRoot = "";
@@ -147,12 +120,6 @@
 				A00000000000000000000004,
 				A00000000000000000000006,
 				A00000000000000000000007,
-				A00000000000000000000008,
-				A00000000000000000000009,
-				A00000000000000000000010,
-				A00000000000000000000011,
-				A00000000000000000000013,
-				A00000000000000000000014,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -164,7 +131,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 			};
@@ -175,7 +142,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 			};
@@ -189,7 +156,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = VYORA;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.PiYao112.VYORA;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -207,7 +174,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = VYORA;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.PiYao112.VYORA;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -222,42 +189,17 @@
 /* Begin XCConfigurationList section */
 		F00000000000000000000001 = {
 			isa = XCConfigurationList;
-			buildConfigurations = (
-				H00000000000000000000001,
-				H00000000000000000000002,
-			);
+			buildConfigurations = (H00000000000000000000001, H00000000000000000000002,);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		F00000000000000000000002 = {
 			isa = XCConfigurationList;
-			buildConfigurations = (
-				H00000000000000000000003,
-				H00000000000000000000004,
-			);
+			buildConfigurations = (H00000000000000000000003, H00000000000000000000004,);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-		Y00000000000000000000001 = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
-			requirement = {
-				kind = exactVersion;
-				version = 0.9.20;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		X00000000000000000000001 = {
-			isa = XCSwiftPackageProductDependency;
-			package = Y00000000000000000000001;
-			productName = ZIPFoundation;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = G00000000000000000000001;
 }
