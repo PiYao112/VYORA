@@ -103,15 +103,35 @@ struct ContentView: View {
         ZStack {
             backgroundView
 
-            selectedPage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    floatingTabBar
-                        .padding(.horizontal, 14)
-                        .padding(.top, 8)
-                        .padding(.bottom, 5)
-                }
-                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selectedTab)
+            TabView(selection: $selectedTab) {
+                playerPage
+                    .tabItem { Label("播放", systemImage: "play.circle.fill") }
+                    .tag(VYORATab.player)
+
+                MusicLibraryView()
+                    .environmentObject(audio)
+                    .tabItem { Label("曲库", systemImage: "music.note.list") }
+                    .tag(VYORATab.library)
+
+                visualizerTab
+                    .tabItem { Label("视觉", systemImage: "waveform.path") }
+                    .tag(VYORATab.visualizer)
+
+                equalizerTab
+                    .tabItem { Label("音效", systemImage: "slider.horizontal.3") }
+                    .tag(VYORATab.equalizer)
+
+                CodaPluginHostView()
+                    .tabItem { Label("音源", systemImage: "dot.radiowaves.left.and.right") }
+                    .tag(VYORATab.plugins)
+
+                settingsView
+                    .tabItem { Label("设置", systemImage: "gearshape.fill") }
+                    .tag(VYORATab.settings)
+            }
+            .tint(vyoraAccent)
+            .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -162,78 +182,6 @@ struct ContentView: View {
     }
 
     // MARK: - 播放主页
-
-    @ViewBuilder
-    private var selectedPage: some View {
-        switch selectedTab {
-        case .player:
-            playerPage
-        case .library:
-            MusicLibraryView().environmentObject(audio)
-        case .visualizer:
-            visualizerTab
-        case .equalizer:
-            equalizerTab
-        case .plugins:
-            CodaPluginHostView()
-        case .settings:
-            settingsView
-        }
-    }
-
-    private var floatingTabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                tabBarItem(.player, title: "播放", icon: "play.circle.fill")
-                tabBarItem(.library, title: "曲库", icon: "music.note.list")
-                tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
-                tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
-                tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
-                tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-        }
-        .scrollIndicators(.hidden)
-        .background {
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    Capsule(style: .continuous)
-                        .fill(LinearGradient(colors: [.white.opacity(0.13), .clear, vyoraAccent.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-                .overlay { Capsule(style: .continuous).stroke(.white.opacity(0.23), lineWidth: 1) }
-                .shadow(color: .black.opacity(0.32), radius: 20, y: 8)
-        }
-        .clipShape(Capsule(style: .continuous))
-    }
-
-    private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
-        let isSelected = selectedTab == tab
-        return Button {
-            selectedTab = tab
-        } label: {
-            VStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .semibold))
-                    .symbolRenderingMode(.hierarchical)
-                Text(title)
-                    .font(.system(size: 9, weight: .bold))
-            }
-            .foregroundStyle(isSelected ? .white : .white.opacity(0.55))
-            .frame(width: 64)
-            .frame(height: 43)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                        .fill(LinearGradient(colors: [vyoraAccent.opacity(0.72), .blue.opacity(0.34)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .overlay { RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.28), lineWidth: 1) }
-                        .shadow(color: vyoraAccent.opacity(0.28), radius: 10, y: 3)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
 
     private var playerPage: some View {
         GeometryReader { proxy in
