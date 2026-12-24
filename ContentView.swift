@@ -189,7 +189,7 @@ struct ContentView: View {
                         ZStack {
                             Capsule()
                                 .fill(.clear)
-                                .glassEffect(.regular, in: Capsule())
+                                .glassEffect(.clear, in: Capsule())
 
                             tabButtons
                         }
@@ -262,7 +262,7 @@ struct ContentView: View {
                     if #available(iOS 26.0, *) {
                         Capsule()
                             .fill(.clear)
-                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .glassEffect(.clear.interactive(), in: Capsule())
                             .glassEffectID("selected-tab", in: tabGlassAnimation)
                     } else {
                         Capsule()
