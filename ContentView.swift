@@ -103,35 +103,12 @@ struct ContentView: View {
         ZStack {
             backgroundView
 
-            TabView(selection: $selectedTab) {
-                playerPage
-                    .tabItem { Label("播放", systemImage: "play.circle.fill") }
-                    .tag(VYORATab.player)
-
-                MusicLibraryView()
-                    .environmentObject(audio)
-                    .tabItem { Label("曲库", systemImage: "music.note.list") }
-                    .tag(VYORATab.library)
-
-                visualizerTab
-                    .tabItem { Label("视觉", systemImage: "waveform.path") }
-                    .tag(VYORATab.visualizer)
-
-                equalizerTab
-                    .tabItem { Label("音效", systemImage: "slider.horizontal.3") }
-                    .tag(VYORATab.equalizer)
-
-                CodaPluginHostView()
-                    .tabItem { Label("音源", systemImage: "dot.radiowaves.left.and.right") }
-                    .tag(VYORATab.plugins)
-
-                settingsView
-                    .tabItem { Label("设置", systemImage: "gearshape.fill") }
-                    .tag(VYORATab.settings)
-            }
-            .tint(vyoraAccent)
-            .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
+            selectedPage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    floatingTabBar
+                }
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selectedTab)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -182,6 +159,74 @@ struct ContentView: View {
     }
 
     // MARK: - 播放主页
+
+    @ViewBuilder
+    private var selectedPage: some View {
+        switch selectedTab {
+        case .player:
+            playerPage
+        case .library:
+            MusicLibraryView().environmentObject(audio)
+        case .visualizer:
+            visualizerTab
+        case .equalizer:
+            equalizerTab
+        case .plugins:
+            CodaPluginHostView()
+        case .settings:
+            settingsView
+        }
+    }
+
+    // 六项固定底栏：采用系统 Tab Bar 的平整布局，避免原生 TabView 超过五项时出现“更多”。
+    private var floatingTabBar: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.white.opacity(0.12))
+                .frame(height: 0.5)
+
+            HStack(spacing: 0) {
+                tabBarItem(.player, title: "播放", icon: "play.circle.fill")
+                tabBarItem(.library, title: "曲库", icon: "music.note.list")
+                tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
+                tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
+                tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
+                tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
+            }
+            .padding(.top, 7)
+            .padding(.bottom, 4)
+        }
+        .background {
+            Rectangle()
+                .fill(.bar)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
+        let isSelected = selectedTab == tab
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                selectedTab = tab
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: isSelected ? .semibold : .regular))
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(height: 22)
+                Text(title)
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isSelected ? vyoraAccent : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 43)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private var playerPage: some View {
         GeometryReader { proxy in
