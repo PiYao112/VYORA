@@ -59,7 +59,6 @@ struct ContentView: View {
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
     @State private var selectedTab: VYORATab = .player
-    @Namespace private var tabGlassAnimation
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
@@ -185,15 +184,12 @@ struct ContentView: View {
         GeometryReader { geo in
             Group {
                 if #available(iOS 26.0, *) {
-                    // 将底部胶囊背景与选中按钮的 Liquid Glass 效果
-                    // 放进同一个容器，确保系统能够统一采样和融合玻璃形状。
-                    GlassEffectContainer(spacing: 12) {
+                    // 整条导航栏只使用一层系统 Liquid Glass，避免玻璃叠玻璃造成灰蒙。
+                    // 玻璃效果放在内容修饰之后，让系统正确处理前景活力效果（Vibrancy）。
+                    GlassEffectContainer(spacing: 0) {
                         tabButtons
                             .padding(7)
-                            .background {
-                                Capsule()
-                                    .glassEffect(.regular, in: Capsule())
-                            }
+                            .glassEffect(.regular, in: Capsule())
                     }
                 } else {
                     tabButtons
@@ -246,28 +242,20 @@ struct ContentView: View {
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 19, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 18, weight: selected ? .semibold : .regular))
                 Text(title)
-                    .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            // 使用系统层级前景色，保留 Liquid Glass 的 Vibrancy；未选中项仅轻微降低亮度。
+            .foregroundStyle(.primary)
+            .opacity(selected ? 1.0 : 0.86)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .background {
                 if selected {
-                    if #available(iOS 26.0, *) {
-                        Capsule()
-                            .fill(.clear)
-                            .glassEffect(.regular.interactive(), in: Capsule())
-                            .glassEffectID("selected-tab", in: tabGlassAnimation)
-                    } else {
-                        Capsule()
-                            .fill(.regularMaterial)
-                            .overlay(Capsule().stroke(.white.opacity(0.35), lineWidth: 1))
-                            .matchedGeometryEffect(id: "selected-tab-fallback", in: tabGlassAnimation)
-                    }
+                    Capsule().fill(Color.white.opacity(0.13))
                 }
             }
         }
