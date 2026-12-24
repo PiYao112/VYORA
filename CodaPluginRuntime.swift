@@ -1,26 +1,44 @@
-
 import Foundation
 import JavaScriptCore
 import CryptoKit
 
+// MARK: - 多语言文本
+
+/// Coda 插件清单中的 name / description 既可能是字符串，也可能是本地化字典。
+struct CodaLocalizedText: Decodable {
+    let values: [String: String]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(String.self) {
+            values = ["zh-Hans": value, "en": value]
+        } else {
+            values = try container.decode([String: String].self)
+        }
+    }
+
+    var displayName: String {
+        values["zh-Hans"] ?? values["zh-CN"] ?? values["zh"] ?? values["en"] ?? values.values.first ?? ""
+    }
+}
+
 // MARK: - 插件清单
 
 struct CodaPluginManifest: Decodable {
+    let coda: Int?
     let id: String
-    let name: String
+    let name: CodaLocalizedText
     let version: String
     let main: String
+    let author: String?
+    let description: CodaLocalizedText?
+    let host: String?
     let permissions: [String]?
     let hosts: [String]?
+    let secrets: [String]?
 
-    enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case version
-        case main
-        case permissions
-        case hosts
-    }
+    var displayName: String { name.displayName }
+    var displayDescription: String { description?.displayName ?? "" }
 }
 
 // MARK: - 已注册音乐源
@@ -61,7 +79,7 @@ final class CodaPluginRuntime: NSObject {
         )
 
         guard !decodedManifest.id.isEmpty,
-              !decodedManifest.name.isEmpty,
+              !decodedManifest.displayName.isEmpty,
               !decodedManifest.main.isEmpty else {
             throw PluginError.invalidManifest
         }
@@ -91,7 +109,7 @@ final class CodaPluginRuntime: NSObject {
 
         try executePlugin(script)
 
-        log("插件加载完成：\(decodedManifest.name)")
+        log("插件加载完成：\(decodedManifest.displayName)")
     }
 
     // MARK: JavaScriptCore
