@@ -41,6 +41,11 @@ private enum VYORATab: Hashable {
 
 struct ContentView: View {
     @EnvironmentObject private var audio: AudioEngineManager
+
+    // 在线音乐源管理
+    @StateObject private var musicSourceManager = MusicSourceManager()
+    @State private var showingOnlineMusic = false
+
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
     @AppStorage("VYORA.backgroundOpacity") private var backgroundOpacity = 0.42
     @AppStorage("VYORA.backgroundBlur") private var backgroundBlur = 8.0
@@ -107,6 +112,11 @@ struct ContentView: View {
             .ignoresSafeArea()
         }
         .sheet(isPresented: $showingAbout) { aboutView }
+        .sheet(isPresented: $showingOnlineMusic) {
+            OnlineMusicView()
+                .environmentObject(musicSourceManager)
+                .preferredColorScheme(.dark)
+        }
         .alert("VYORA", isPresented: $showingMessage) {
             Button("好的", role: .cancel) { }
         } message: { Text(statusMessage) }
@@ -142,6 +152,7 @@ struct ContentView: View {
                     nowPlayingCard(availableHeight: proxy.size.height)
                     playbackControls
                     volumeCard
+
                     Button {
                         showingImporter = true
                     } label: {
@@ -154,6 +165,26 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isImporting)
+
+                    // 在线音乐入口
+                    Button {
+                        showingOnlineMusic = true
+                    } label: {
+                        Label("在线音乐", systemImage: "music.note.list")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 56)
+                            .background(
+                                LinearGradient(
+                                    colors: [.cyan, .blue, .purple],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: 18)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 10)
