@@ -1,4 +1,3 @@
-
 import SwiftUI
 
 struct OnlineMusicView: View {
@@ -9,22 +8,46 @@ struct OnlineMusicView: View {
     @State private var sourceName = ""
     @State private var sourceURL = ""
     @State private var errorMessage = ""
+    @State private var searchText = ""
+
+    private var filteredPlugins: [CodaPlugin] {
+        let keyword = searchText.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        guard !keyword.isEmpty else {
+            return manager.catalogPlugins
+        }
+
+        return manager.catalogPlugins.filter {
+            $0.name.localizedCaseInsensitiveContains(keyword) ||
+            $0.id.localizedCaseInsensitiveContains(keyword) ||
+            ($0.description ?? "").localizedCaseInsensitiveContains(keyword)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             List {
 
+                // MARK: 顶部介绍
+
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("VYORA 在线音乐", systemImage: "music.note.list")
-                            .font(.title2.bold())
+                        Label(
+                            "VYORA 在线音乐",
+                            systemImage: "music.note.list"
+                        )
+                        .font(.title2.bold())
 
-                        Text("管理你的在线音乐插件源")
+                        Text("管理音乐源，浏览在线音乐插件")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 8)
                 }
+
+                // MARK: 音乐源
 
                 Section("已添加的音乐源") {
 
@@ -57,7 +80,9 @@ struct OnlineMusicView: View {
                                     Text(source.isEnabled ? "已启用" : "已停用")
                                         .font(.caption)
                                         .foregroundStyle(
-                                            source.isEnabled ? Color.green : Color.secondary
+                                            source.isEnabled
+                                            ? Color.green
+                                            : Color.secondary
                                         )
                                 }
 
@@ -85,22 +110,46 @@ struct OnlineMusicView: View {
                                 .foregroundStyle(.secondary)
 
                             HStack {
+                                Button {
+                                    Task {
+                                        await manager.loadPluginCatalog(
+                                            sourceID: source.id
+                                        )
+                                    }
+                                } label: {
+                                    Label(
+                                        "读取插件目录",
+                                        systemImage: "square.grid.2x2"
+                                    )
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(
+                                    !source.isEnabled ||
+                                    manager.isLoadingCatalog
+                                )
+
+                                Spacer()
 
                                 Button {
                                     Task {
                                         await manager.testSource(id: source.id)
                                     }
                                 } label: {
-                                    Label("测试连接", systemImage: "network")
+                                    Label(
+                                        "测试连接",
+                                        systemImage: "network"
+                                    )
                                 }
                                 .buttonStyle(.bordered)
+                            }
 
+                            HStack {
                                 Spacer()
 
                                 Button(role: .destructive) {
                                     manager.deleteSource(id: source.id)
                                 } label: {
-                                    Label("删除", systemImage: "trash")
+                                    Label("删除音乐源", systemImage: "trash")
                                 }
                                 .buttonStyle(.bordered)
                             }
@@ -109,16 +158,124 @@ struct OnlineMusicView: View {
                     }
                 }
 
+                // MARK: 添加音乐源
+
                 Section {
                     Button {
                         showingAddSource = true
                     } label: {
-                        Label("添加音乐源", systemImage: "plus.circle.fill")
+                        Label(
+                            "添加音乐源",
+                            systemImage: "plus.circle.fill"
+                        )
                     }
                 }
 
-                Section("说明") {
-                    Text("音乐源用于管理在线音乐插件目录。添加目录后，还需要支持相应插件格式的解析器，才能实现歌曲搜索和播放。")
+                // MARK: 插件目录
+
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+
+                        HStack {
+                            Label(
+                                "插件目录",
+                                systemImage: "square.grid.2x2.fill"
+                            )
+                            .font(.headline)
+
+                            Spacer()
+
+                            if manager.isLoadingCatalog {
+                                ProgressView()
+                            }
+                        }
+
+                        if !manager.catalogSourceName.isEmpty {
+                            Text(manager.catalogSourceName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Text(manager.catalogStatus.isEmpty
+                             ? "请先读取上方音乐源的插件目录"
+                             : manager.catalogStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+
+                    if !manager.catalogPlugins.isEmpty {
+
+                        TextField("搜索插件名称", text: $searchText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        ForEach(filteredPlugins) { plugin in
+                            VStack(alignment: .leading, spacing: 7) {
+
+                                HStack {
+                                    Text(plugin.name)
+                                        .font(.headline)
+
+                                    Spacer()
+
+                                    Text("v\(plugin.version)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Text(plugin.id)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+
+                                if let author = plugin.author,
+                                   !author.isEmpty {
+                                    Text("作者：\(author)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                if let description = plugin.description,
+                                   !description.isEmpty {
+                                    Text(description)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(
+                                            horizontal: false,
+                                            vertical: true
+                                        )
+                                }
+
+                                if let hash = plugin.sha256,
+                                   !hash.isEmpty {
+                                    Text("SHA-256：\(hash)")
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.tertiary)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            .padding(.vertical, 8)
+                        }
+
+                        if filteredPlugins.isEmpty {
+                            Text("没有找到匹配的插件")
+                                .foregroundStyle(.secondary)
+                        }
+
+                    } else if !manager.isLoadingCatalog {
+                        Text("读取插件目录后，这里会显示可用插件。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
+                    }
+                } header: {
+                    Text("在线音乐插件")
+                }
+
+                // MARK: 说明
+
+                Section("功能说明") {
+                    Text("当前版本可以读取 Coda 插件目录并浏览插件信息。插件安装、插件运行、歌曲搜索和在线播放还需要继续开发。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -126,47 +283,60 @@ struct OnlineMusicView: View {
             .navigationTitle("在线音乐")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showingAddSource) {
-                NavigationStack {
-                    Form {
-                        Section("音乐源信息") {
-                            TextField("音乐源名称", text: $sourceName)
+                addSourceSheet
+            }
+        }
+    }
 
-                            TextField("音乐源网址", text: $sourceURL)
-                                .textInputAutocapitalization(.never)
-                                .keyboardType(.URL)
-                                .autocorrectionDisabled()
-                        }
+    // MARK: - 添加音乐源页面
 
-                        if !errorMessage.isEmpty {
-                            Section {
-                                Text(errorMessage)
-                                    .foregroundStyle(.red)
-                            }
-                        }
+    private var addSourceSheet: some View {
+        NavigationStack {
+            Form {
 
-                        Section {
-                            Button("确认添加") {
-                                addSource()
-                            }
-                            .disabled(
-                                sourceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                sourceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            )
-                        }
+                Section("音乐源信息") {
+                    TextField("音乐源名称", text: $sourceName)
+
+                    TextField("音乐源网址", text: $sourceURL)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                }
+
+                if !errorMessage.isEmpty {
+                    Section {
+                        Text(errorMessage)
+                            .foregroundStyle(.red)
                     }
-                    .navigationTitle("添加音乐源")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("取消") {
-                                showingAddSource = false
-                            }
-                        }
+                }
+
+                Section {
+                    Button("确认添加") {
+                        addSource()
+                    }
+                    .disabled(
+                        sourceName.trimmingCharacters(
+                            in: .whitespacesAndNewlines
+                        ).isEmpty ||
+                        sourceURL.trimmingCharacters(
+                            in: .whitespacesAndNewlines
+                        ).isEmpty
+                    )
+                }
+            }
+            .navigationTitle("添加音乐源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("取消") {
+                        showingAddSource = false
                     }
                 }
             }
         }
     }
+
+    // MARK: - 添加操作
 
     private func addSource() {
         do {
