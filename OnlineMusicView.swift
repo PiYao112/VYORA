@@ -29,11 +29,21 @@ struct OnlineMusicView: View {
                 Section("已添加的音乐源") {
 
                     if manager.sources.isEmpty {
-                        ContentUnavailableView(
-                            "暂无音乐源",
-                            systemImage: "music.note",
-                            description: Text("点击下方按钮添加音乐源")
-                        )
+                        VStack(spacing: 10) {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 34))
+                                .foregroundStyle(.secondary)
+
+                            Text("暂无音乐源")
+                                .font(.headline)
+
+                            Text("点击下方按钮添加音乐源")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                        .listRowBackground(Color.clear)
                     }
 
                     ForEach(manager.sources) { source in
@@ -47,7 +57,7 @@ struct OnlineMusicView: View {
                                     Text(source.isEnabled ? "已启用" : "已停用")
                                         .font(.caption)
                                         .foregroundStyle(
-                                            source.isEnabled ? .green : .secondary
+                                            source.isEnabled ? Color.green : Color.secondary
                                         )
                                 }
 
@@ -147,7 +157,7 @@ struct OnlineMusicView: View {
                     .navigationTitle("添加音乐源")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItem(placement: .navigationBarTrailing) {
                             Button("取消") {
                                 showingAddSource = false
                             }
