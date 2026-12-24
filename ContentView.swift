@@ -178,7 +178,7 @@ struct ContentView: View {
         }
     }
 
-    // 六项固定底栏：使用 iOS 26 原生 Liquid Glass，不触发 TabView 的“更多”收纳。
+    // 六项固定底栏：采用系统 Tab Bar 的平整布局，避免原生 TabView 超过五项时出现“更多”。
     private var floatingTabBar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -189,19 +189,35 @@ struct ContentView: View {
                 tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
                 tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
             }
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 7)
+            .padding(.top, 9)
+            .padding(.bottom, 7)
         }
-        .frame(maxWidth: .infinity)
-        // 关键：这是 iOS 26 的 Liquid Glass API，不是旧式 Material 模糊背景。
-        .glassEffect(.regular.tint(vyoraAccent.opacity(0.13)), in: .rect(cornerRadius: 0))
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white.opacity(0.28))
-                .frame(height: 0.6)
+        // iOS 26 Liquid Glass is applied to the complete six-item bar,
+        // not to six separate floating buttons.
+        .glassEffect(
+            .regular.tint(vyoraAccent.opacity(0.16)),
+            in: RoundedRectangle(cornerRadius: 25, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 25, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(0.52),
+                            Color.white.opacity(0.14),
+                            vyoraAccent.opacity(0.28)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.8
+                )
                 .allowsHitTesting(false)
         }
-        .ignoresSafeArea(edges: .bottom)
+        .padding(.horizontal, 10)
+        .padding(.top, 5)
+        .padding(.bottom, 4)
     }
 
     private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
