@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UIKit
 // MARK: - Web Session Request
 struct CodaPluginWebSessionRequest: Identifiable {
     let id = UUID()
@@ -13,8 +14,9 @@ struct CodaPluginWebSessionRequest: Identifiable {
 @MainActor
 final class CodaPluginWebSessionCenter: ObservableObject {
     static let shared = CodaPluginWebSessionCenter()
-    @Published var request: CodaPluginWebSessionRequest?
+    @Published private(set) var request: CodaPluginWebSessionRequest?
     private var completion: (([String: Any]) -> Void)?
+    private weak var presentedController: UIViewController?
     private init() {}
     func present(
         url: String,
@@ -27,39 +29,97 @@ final class CodaPluginWebSessionCenter: ObservableObject {
         guard let webURL = URL(string: url),
               let scheme = webURL.scheme?.lowercased(),
               scheme == "https" || scheme == "http" else {
-            completion([
-                "error": "无效的网页地址"
-            ])
+            completion(["error": "无效的网页地址"])
             return
         }
-        self.completion = completion
-        request = CodaPluginWebSessionRequest(
+        guard presentedController == nil else {
+            completion(["error": "已有网页验证窗口正在打开"])
+            return
+        }
+        let sessionRequest = CodaPluginWebSessionRequest(
             url: webURL,
             title: title ?? "网页验证",
             userAgent: userAgent,
             finishURLPrefix: finishURLPrefix,
             finishButton: finishButton
         )
+        request = sessionRequest
+        self.completion = completion
+        DispatchQueue.main.async { [weak self] in
+            self?.show(sessionRequest)
+        }
+    }
+    private func show(_ sessionRequest: CodaPluginWebSessionRequest) {
+        guard let presenter = Self.topViewController() else {
+            finishWithError("无法打开网页窗口")
+            return
+        }
+        let webView = CodaPluginWebSessionView(
+            request: sessionRequest,
+            onFinish: { [weak self] url in
+                self?.finish(url: url)
+            },
+            onCancel: { [weak self] in
+                self?.cancel()
+            }
+        )
+        let controller = UIHostingController(rootView: webView)
+        controller.modalPresentationStyle = .pageSheet
+        if let sheet = controller.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 22
+        }
+        presentedController = controller
+        presenter.present(controller, animated: true)
+    }
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+        let window = scenes
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+        var controller = window?.rootViewController
+        while let presented = controller?.presentedViewController {
+            controller = presented
+        }
+        return controller
     }
     func finish(url: String?) {
         let resultURL = url ?? request?.url.absoluteString ?? ""
         let callback = completion
         completion = nil
         request = nil
+        presentedController = nil
+        if let controller = presentedController {
+            controller.dismiss(animated: true)
+        }
         callback?([
             "url": resultURL
         ])
     }
     func cancel() {
+        let controller = presentedController
         let callback = completion
         completion = nil
         request = nil
+        presentedController = nil
+        controller?.dismiss(animated: true)
         callback?([
             "error": "用户取消了网页验证"
         ])
     }
+    private func finishWithError(_ message: String) {
+        let callback = completion
+        completion = nil
+        request = nil
+        presentedController = nil
+        callback?([
+            "error": message
+        ])
+    }
 }
-// MARK: - Web Session Sheet
+// MARK: - Web Session View
 struct CodaPluginWebSessionView: View {
     let request: CodaPluginWebSessionRequest
     let onFinish: (String?) -> Void
@@ -87,7 +147,9 @@ struct CodaPluginWebSessionView: View {
                 .ignoresSafeArea(edges: .bottom)
             }
             .background(Color.black)
-            .navigationTitle(pageTitle.isEmpty ? request.title : pageTitle)
+            .navigationTitle(
+                pageTitle.isEmpty ? request.title : pageTitle
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -144,18 +206,7 @@ struct CodaPluginWKWebView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
-        var components = URLComponents(
-            url: request.url,
-            resolvingAgainstBaseURL: false
-        )
-        if components == nil {
-            components = URLComponents(
-                string: request.url.absoluteString
-            )
-        }
-        if let url = components?.url {
-            webView.load(URLRequest(url: url))
-        }
+        webView.load(URLRequest(url: request.url))
         return webView
     }
     func updateUIView(
@@ -228,13 +279,12 @@ struct CodaPluginWKWebView: UIViewRepresentable {
                   !prefix.isEmpty else {
                 return
             }
-            let absoluteURL = url.absoluteString
-            guard absoluteURL.hasPrefix(prefix) else {
+            guard url.absoluteString.hasPrefix(prefix) else {
                 return
             }
             didFinish = true
             DispatchQueue.main.async {
-                self.onMatchedFinishURL(absoluteURL)
+                self.onMatchedFinishURL(url.absoluteString)
             }
         }
         func webView(
