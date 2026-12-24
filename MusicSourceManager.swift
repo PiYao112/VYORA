@@ -30,8 +30,35 @@ final class MusicSourceManager: ObservableObject {
 
     private let storageKey = "VYORA_MUSIC_SOURCES"
 
+    // 默认音乐源
+    private let defaultSourceName = "Coda 音乐插件源"
+
+    private let defaultSourceURL =
+        "https://raw.githubusercontent.com/meizijiu-18/coda-plugins/main/index.json"
+
     init() {
         loadSources()
+        addDefaultSourceIfNeeded()
+    }
+
+    // 自动添加默认音乐源
+    private func addDefaultSourceIfNeeded() {
+        let exists = sources.contains {
+            $0.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() == defaultSourceURL.lowercased()
+        }
+
+        guard !exists else { return }
+
+        let source = MusicSource(
+            name: defaultSourceName,
+            url: defaultSourceURL,
+            isEnabled: true,
+            statusText: "已添加，尚未测试"
+        )
+
+        sources.insert(source, at: 0)
+        saveSources()
     }
 
     // 添加音乐源
@@ -52,12 +79,16 @@ final class MusicSourceManager: ObservableObject {
             throw SourceError.invalidURL
         }
 
-        let source = MusicSource(
-            name: cleanName,
-            url: cleanURL
+        guard !sources.contains(where: {
+            $0.url.lowercased() == cleanURL.lowercased()
+        }) else {
+            throw SourceError.duplicateURL
+        }
+
+        sources.append(
+            MusicSource(name: cleanName, url: cleanURL)
         )
 
-        sources.append(source)
         saveSources()
     }
 
@@ -69,7 +100,9 @@ final class MusicSourceManager: ObservableObject {
 
     // 启用或停用音乐源
     func toggleSource(id: UUID) {
-        guard let index = sources.firstIndex(where: { $0.id == id }) else {
+        guard let index = sources.firstIndex(where: {
+            $0.id == id
+        }) else {
             return
         }
 
@@ -79,25 +112,28 @@ final class MusicSourceManager: ObservableObject {
 
     // 测试音乐源连接
     func testSource(id: UUID) async {
-        guard let index = sources.firstIndex(where: { $0.id == id }) else {
+        guard let index = sources.firstIndex(where: {
+            $0.id == id
+        }) else {
             return
         }
 
         guard let url = URL(string: sources[index].url) else {
-            sources[index].statusText = "网址无效"
-            saveSources()
+            updateStatus(id: id, text: "网址无效")
             return
         }
 
         sources[index].statusText = "正在测试..."
-        let sourceURL = url
+        saveSources()
 
-        var request = URLRequest(url: sourceURL)
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 12
 
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await URLSession.shared.data(
+                for: request
+            )
 
             guard let httpResponse = response as? HTTPURLResponse else {
                 updateStatus(id: id, text: "无法识别服务器响应")
@@ -114,7 +150,10 @@ final class MusicSourceManager: ObservableObject {
             }
 
         } catch {
-            updateStatus(id: id, text: "连接失败：\(error.localizedDescription)")
+            updateStatus(
+                id: id,
+                text: "连接失败：\(error.localizedDescription)"
+            )
         }
     }
 
@@ -124,7 +163,9 @@ final class MusicSourceManager: ObservableObject {
     }
 
     private func updateStatus(id: UUID, text: String) {
-        guard let index = sources.firstIndex(where: { $0.id == id }) else {
+        guard let index = sources.firstIndex(where: {
+            $0.id == id
+        }) else {
             return
         }
 
@@ -132,6 +173,7 @@ final class MusicSourceManager: ObservableObject {
         saveSources()
     }
 
+    // 保存
     private func saveSources() {
         do {
             let data = try JSONEncoder().encode(sources)
@@ -141,6 +183,7 @@ final class MusicSourceManager: ObservableObject {
         }
     }
 
+    // 读取
     private func loadSources() {
         guard
             let data = UserDefaults.standard.data(forKey: storageKey),
@@ -158,6 +201,7 @@ final class MusicSourceManager: ObservableObject {
     enum SourceError: LocalizedError {
         case emptyName
         case invalidURL
+        case duplicateURL
 
         var errorDescription: String? {
             switch self {
@@ -165,6 +209,8 @@ final class MusicSourceManager: ObservableObject {
                 return "请输入音乐源名称"
             case .invalidURL:
                 return "请输入有效的 HTTP 或 HTTPS 网址"
+            case .duplicateURL:
+                return "这个音乐源已经添加过了"
             }
         }
     }
