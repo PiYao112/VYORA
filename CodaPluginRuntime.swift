@@ -1,11 +1,17 @@
 import Foundation
 import JavaScriptCore
 import CryptoKit
+import CommonCrypto
+import Security
+
 // MARK: - 本地化文本
+
 struct CodaLocalizedText: Decodable {
     let values: [String: String]
+
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
+
         if let value = try? container.decode(String.self) {
             values = ["default": value]
         } else if let dictionary = try? container.decode([String: String].self) {
@@ -14,6 +20,7 @@ struct CodaLocalizedText: Decodable {
             values = [:]
         }
     }
+
     var displayName: String {
         values["zh-Hans"]
             ?? values["zh-CN"]
@@ -24,7 +31,9 @@ struct CodaLocalizedText: Decodable {
             ?? ""
     }
 }
+
 // MARK: - 插件清单
+
 struct CodaPluginManifest: Decodable {
     let id: String
     let name: String
@@ -32,35 +41,37 @@ struct CodaPluginManifest: Decodable {
     let main: String
     let permissions: [String]?
     let hosts: [String]?
+
     enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case version
-        case main
-        case permissions
-        case hosts
+        case id, name, version, main, permissions, hosts
     }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+
         id = try container.decode(String.self, forKey: .id)
         version = try container.decode(String.self, forKey: .version)
         main = try container.decode(String.self, forKey: .main)
         permissions = try container.decodeIfPresent([String].self, forKey: .permissions)
         hosts = try container.decodeIfPresent([String].self, forKey: .hosts)
+
         let localizedName = try container.decode(CodaLocalizedText.self, forKey: .name)
         name = localizedName.displayName
     }
-    var displayName: String {
-        name
-    }
+
+    var displayName: String { name }
 }
+
 // MARK: - 已注册音乐源
+
 struct CodaRegisteredSource: Identifiable {
     let id: String
     let name: String
     let description: String
 }
+
 // MARK: - 插件运行错误
+
 enum PluginError: LocalizedError {
     case manifestNotFound
     case invalidManifest
@@ -69,6 +80,7 @@ enum PluginError: LocalizedError {
     case javascriptUnavailable
     case javascriptExecution(String)
     case networkUnavailable
+
     var errorDescription: String? {
         switch self {
         case .manifestNotFound:
@@ -88,28 +100,42 @@ enum PluginError: LocalizedError {
         }
     }
 }
+
 // MARK: - 插件运行环境
+
 final class CodaPluginRuntime: NSObject {
+
     static let shared = CodaPluginRuntime()
+
     private(set) var manifest: CodaPluginManifest?
     private(set) var registeredSources: [CodaRegisteredSource] = []
+
     private var jsContext: JSContext?
     private var pluginDirectory: URL?
     private var storage: UserDefaults?
     private var network: CodaPluginNetwork?
+
     var onLog: ((String) -> Void)?
+
     override init() {
         super.init()
     }
+
     // MARK: - 加载插件
+
     func loadPlugin(from directory: URL) throws {
         unloadPlugin()
+
         let manifestURL = directory.appendingPathComponent("plugin.json")
+
         guard FileManager.default.fileExists(atPath: manifestURL.path) else {
             throw PluginError.manifestNotFound
         }
+
         let manifestData = try Data(contentsOf: manifestURL)
+
         let decodedManifest: CodaPluginManifest
+
         do {
             decodedManifest = try JSONDecoder().decode(
                 CodaPluginManifest.self,
@@ -118,55 +144,72 @@ final class CodaPluginRuntime: NSObject {
         } catch {
             throw PluginError.invalidManifest
         }
+
         guard !decodedManifest.id.isEmpty,
               !decodedManifest.name.isEmpty,
               !decodedManifest.version.isEmpty,
               !decodedManifest.main.isEmpty else {
             throw PluginError.invalidManifest
         }
+
         let rootURL = directory.standardizedFileURL
         let mainURL = directory
             .appendingPathComponent(decodedManifest.main)
             .standardizedFileURL
+
         guard mainURL.path.hasPrefix(rootURL.path + "/") else {
             throw PluginError.invalidMainPath
         }
+
         guard FileManager.default.fileExists(atPath: mainURL.path) else {
             throw PluginError.mainScriptNotFound
         }
-        let script = try String(
-            contentsOf: mainURL,
-            encoding: .utf8
-        )
+
+        let script = try String(contentsOf: mainURL, encoding: .utf8)
+
         manifest = decodedManifest
         pluginDirectory = directory
-        let suiteName = "com.vyora.coda.\(decodedManifest.id)"
-        storage = UserDefaults(suiteName: suiteName)
-        let allowedHosts = decodedManifest.hosts ?? []
-        network = CodaPluginNetwork(
-            allowedHosts: allowedHosts
+
+        storage = UserDefaults(
+            suiteName: "com.vyora.coda.\(decodedManifest.id)"
         )
+
+        network = CodaPluginNetwork(
+            allowedHosts: decodedManifest.hosts ?? []
+        )
+
         registeredSources.removeAll()
+
         try executePlugin(script)
+
         log("插件加载完成：\(decodedManifest.name)")
     }
+
     // MARK: - JavaScript 环境
+
     private func executePlugin(_ script: String) throws {
         guard let context = JSContext() else {
             throw PluginError.javascriptUnavailable
         }
+
         jsContext = context
+
         context.exceptionHandler = { [weak self] _, exception in
             let message = exception?.toString() ?? "未知 JavaScript 错误"
             self?.log("JavaScript 错误：\(message)")
         }
+
         installLoggingBridge(context)
         installStorageBridge(context)
         installSourceBridge(context)
         installNetworkBridge(context)
+        installCodecBridge(context)
+        installCryptoBridge(context)
+
         let bootstrap = """
         var module = { exports: {} };
         var exports = module.exports;
+
         var console = {
             log: function(message) {
                 __codaLog(String(message));
@@ -178,12 +221,14 @@ final class CodaPluginRuntime: NSObject {
                 __codaLog("WARN: " + String(message));
             }
         };
+
         var coda = {
             plugin: {
                 log: function(message) {
                     __codaLog(String(message));
                 }
             },
+
             sources: {
                 register: function(source) {
                     if (!source || typeof source !== "object") {
@@ -191,24 +236,31 @@ final class CodaPluginRuntime: NSObject {
                     }
                     __codaRegisterSource(source);
                 },
-                error: function(message) {
-                    __codaLog("Source error: " + String(message));
+                error: function(code, message, details) {
+                    var error = new Error(String(message || code || "Source error"));
+                    error.code = code;
+                    error.details = details;
+                    throw error;
                 }
             },
+
             storage: {
                 get: function(key) {
-                    return __codaStorageGet(String(key));
+                    var value = __codaStorageGet(String(key));
+                    try {
+                        return JSON.parse(value);
+                    } catch (_) {
+                        return null;
+                    }
                 },
                 set: function(key, value) {
-                    __codaStorageSet(
-                        String(key),
-                        JSON.stringify(value)
-                    );
+                    __codaStorageSet(String(key), JSON.stringify(value));
                 },
                 remove: function(key) {
                     __codaStorageRemove(String(key));
                 }
             },
+
             net: {
                 fetch: function(url, options) {
                     return new Promise(function(resolve, reject) {
@@ -218,22 +270,22 @@ final class CodaPluginRuntime: NSObject {
                             resolve,
                             reject
                         );
-                    }),
+                    });
+                },
+
                 cookies: {
                     list: function(url) {
                         return __codaCookieList(String(url));
                     },
                     get: function(url, name) {
-                        return __codaCookieGet(
-                            String(url),
-                            String(name)
-                        );
+                        return __codaCookieGet(String(url), String(name));
                     },
                     clear: function(url) {
                         return __codaCookieClear(String(url));
                     }
                 }
             },
+
             codec: {
                 base64: {
                     encode: function(value) {
@@ -243,41 +295,75 @@ final class CodaPluginRuntime: NSObject {
                         return __codaBase64Decode(String(value));
                     }
                 },
+
                 utf8: {
                     encode: function(value) {
-                        return __codaUTF8Encode(String(value));
+                        return new Uint8Array(__codaUTF8Encode(String(value)));
                     },
                     decode: function(value) {
                         return __codaUTF8Decode(value);
                     }
                 },
+
                 hex: {
                     encode: function(value) {
                         return __codaHexEncode(value);
                     },
                     decode: function(value) {
-                        return __codaHexDecode(String(value));
+                        return new Uint8Array(__codaHexDecode(String(value)));
                     }
                 },
+
                 concat: function() {
                     var result = [];
+
                     for (var i = 0; i < arguments.length; i++) {
                         var item = arguments[i];
+
                         if (item instanceof Uint8Array) {
                             result = result.concat(Array.from(item));
                         } else if (Array.isArray(item)) {
                             result = result.concat(item);
                         }
                     }
+
                     return new Uint8Array(result);
+                }
+            },
+
+            crypto: {
+                md5: function(value, output) {
+                    return __codaMD5(value, output || "hex");
+                },
+                sha1: function(value, output) {
+                    return __codaSHA1(value, output || "hex");
+                },
+                randomBytes: function(count) {
+                    return new Uint8Array(__codaRandomBytes(Number(count)));
+                },
+                uuid: function() {
+                    return __codaUUID();
+                },
+                aes: {
+                    encrypt: function(value, key, options) {
+                        return __codaAESEncrypt(value, key, options || {});
+                    }
+                },
+                rsa: {
+                    encrypt: function(value, key, options) {
+                        return __codaRSAEncrypt(value, key, options || {});
+                    }
                 }
             }
         };
+
         function __codaCreateResponse(status, headers, text, bytes, cookies) {
             var normalizedHeaders = {};
+
             Object.keys(headers || {}).forEach(function(key) {
                 normalizedHeaders[key.toLowerCase()] = String(headers[key]);
             });
+
             var headerObject = {
                 get: function(name) {
                     return normalizedHeaders[String(name).toLowerCase()] || null;
@@ -286,36 +372,42 @@ final class CodaPluginRuntime: NSObject {
                     return (cookies || []).slice();
                 }
             };
+
             return {
                 status: status,
                 statusCode: status,
                 ok: status >= 200 && status < 300,
                 headers: headerObject,
+
                 text: function() {
                     return Promise.resolve(text);
                 },
+
                 json: function() {
                     return Promise.resolve().then(function() {
                         return JSON.parse(text);
                     });
                 },
+
                 bytes: function() {
-                    return Promise.resolve(
-                        new Uint8Array(bytes || [])
-                    );
+                    return Promise.resolve(new Uint8Array(bytes || []));
                 }
             };
         }
         """
+
         context.evaluateScript(bootstrap)
+
         if let exception = context.exception {
             throw PluginError.javascriptExecution(exception.toString())
         }
-        installCodecBridge(context)
+
         context.evaluateScript(script)
+
         if let exception = context.exception {
             throw PluginError.javascriptExecution(exception.toString())
         }
+
         let activateScript = """
         (function() {
             if (
@@ -329,75 +421,87 @@ final class CodaPluginRuntime: NSObject {
             return false;
         })();
         """
+
         let result = context.evaluateScript(activateScript)
+
         if let exception = context.exception {
             throw PluginError.javascriptExecution(exception.toString())
         }
+
         guard result?.toBool() == true else {
             log("提示：插件没有提供 activate 入口")
             return
         }
+
         log("JavaScript 插件入口执行完成")
     }
+
     // MARK: - 日志接口
+
     private func installLoggingBridge(_ context: JSContext) {
         let block: @convention(block) (String) -> Void = { [weak self] message in
             self?.log(message)
         }
-        context.setObject(
-            block,
-            forKeyedSubscript: "__codaLog" as NSString
-        )
+
+        context.setObject(block, forKeyedSubscript: "__codaLog" as NSString)
     }
+
     // MARK: - 音乐源注册接口
+
     private func installSourceBridge(_ context: JSContext) {
         let block: @convention(block) (JSValue) -> Void = { [weak self] value in
             guard let self,
                   let dictionary = value.toDictionary() as? [String: Any] else {
                 return
             }
+
             let id = dictionary["id"] as? String ?? UUID().uuidString
             let name = dictionary["name"] as? String ?? "未命名音乐源"
             let description = dictionary["description"] as? String ?? ""
+
             let source = CodaRegisteredSource(
                 id: id,
                 name: name,
                 description: description
             )
+
             DispatchQueue.main.async {
                 guard !self.registeredSources.contains(where: { $0.id == id }) else {
                     return
                 }
+
                 self.registeredSources.append(source)
                 self.log("注册音乐源：\(name)")
             }
         }
-        context.setObject(
-            block,
-            forKeyedSubscript: "__codaRegisterSource" as NSString
-        )
+
+        context.setObject(block, forKeyedSubscript: "__codaRegisterSource" as NSString)
     }
+
     // MARK: - 存储接口
+
     private func installStorageBridge(_ context: JSContext) {
         let getBlock: @convention(block) (String) -> String = { [weak self] key in
-            guard let value = self?.storage?.string(forKey: key) else {
-                return "null"
-            }
-            return value
+            self?.storage?.string(forKey: key) ?? "null"
         }
+
         let setBlock: @convention(block) (String, String) -> Void = {
             [weak self] key, value in
             self?.storage?.set(value, forKey: key)
         }
+
         let removeBlock: @convention(block) (String) -> Void = {
             [weak self] key in
             self?.storage?.removeObject(forKey: key)
         }
+
         context.setObject(getBlock, forKeyedSubscript: "__codaStorageGet" as NSString)
         context.setObject(setBlock, forKeyedSubscript: "__codaStorageSet" as NSString)
         context.setObject(removeBlock, forKeyedSubscript: "__codaStorageRemove" as NSString)
     }
+
     // MARK: - 网络接口
+
     private func installNetworkBridge(_ context: JSContext) {
         let fetchBlock: @convention(block) (
             String,
@@ -405,23 +509,29 @@ final class CodaPluginRuntime: NSObject {
             JSValue,
             JSValue
         ) -> Void = { [weak self] url, options, resolve, reject in
+
             guard let self,
                   let network = self.network else {
                 reject.call(withArguments: ["Network unavailable"])
                 return
             }
+
             let dictionary = options.toDictionary() as? [String: Any] ?? [:]
+
             let method = dictionary["method"] as? String ?? "GET"
             let headers = dictionary["headers"] as? [String: String] ?? [:]
-            let timeoutValue = dictionary["timeout"] as? Double ?? 30
+            let timeout = dictionary["timeout"] as? Double ?? 30
             let redirect = dictionary["redirect"] as? String ?? "follow"
             let cookies = dictionary["cookies"] as? Bool ?? true
+
             var bodyData: Data?
+
             if let body = dictionary["body"] as? String {
                 bodyData = body.data(using: .utf8)
             } else if let body = dictionary["body"] as? [NSNumber] {
                 bodyData = Data(body.map { UInt8(truncating: $0) })
             }
+
             Task {
                 do {
                     let response = try await network.request(
@@ -429,14 +539,16 @@ final class CodaPluginRuntime: NSObject {
                         method: method,
                         headers: headers,
                         body: bodyData,
-                        timeout: timeoutValue,
+                        timeout: timeout,
                         redirect: redirect,
                         cookies: cookies
                     )
-                    let headerValues = response.headers
+
+                    let responseHeaders = response.headers
                     let responseText = response.text
                     let responseBytes = Array(response.data)
                     let cookieValues = response.setCookieHeaders
+
                     DispatchQueue.main.async {
                         guard let jsContext = self.jsContext,
                               let factory = jsContext.objectForKeyedSubscript(
@@ -445,15 +557,17 @@ final class CodaPluginRuntime: NSObject {
                             reject.call(withArguments: ["JavaScript context unavailable"])
                             return
                         }
+
                         let result = factory.call(
                             withArguments: [
                                 response.statusCode,
-                                headerValues,
+                                responseHeaders,
                                 responseText,
                                 responseBytes,
                                 cookieValues
                             ]
                         )
+
                         if let result {
                             resolve.call(withArguments: [result])
                         } else {
@@ -462,22 +576,21 @@ final class CodaPluginRuntime: NSObject {
                     }
                 } catch {
                     DispatchQueue.main.async {
-                        reject.call(
-                            withArguments: [error.localizedDescription]
-                        )
+                        reject.call(withArguments: [error.localizedDescription])
                     }
                 }
             }
         }
-        context.setObject(
-            fetchBlock,
-            forKeyedSubscript: "__codaFetch" as NSString
-        )
+
+        context.setObject(fetchBlock, forKeyedSubscript: "__codaFetch" as NSString)
+
         let cookieListBlock: @convention(block) (String) -> [[String: String]] = {
             [weak self] url in
+
             guard let cookies = self?.network?.cookies(for: url) else {
                 return []
             }
+
             return cookies.map {
                 [
                     "name": $0.name,
@@ -487,73 +600,59 @@ final class CodaPluginRuntime: NSObject {
                 ]
             }
         }
+
         let cookieGetBlock: @convention(block) (String, String) -> String = {
             [weak self] url, name in
-            return self?.network?
+
+            self?.network?
                 .cookies(for: url)
                 .first(where: { $0.name == name })?
                 .value ?? ""
         }
+
         let cookieClearBlock: @convention(block) (String) -> Void = {
             [weak self] url in
             self?.network?.clearCookies(for: url)
         }
-        context.setObject(
-            cookieListBlock,
-            forKeyedSubscript: "__codaCookieList" as NSString
-        )
-        context.setObject(
-            cookieGetBlock,
-            forKeyedSubscript: "__codaCookieGet" as NSString
-        )
-        context.setObject(
-            cookieClearBlock,
-            forKeyedSubscript: "__codaCookieClear" as NSString
-        )
+
+        context.setObject(cookieListBlock, forKeyedSubscript: "__codaCookieList" as NSString)
+        context.setObject(cookieGetBlock, forKeyedSubscript: "__codaCookieGet" as NSString)
+        context.setObject(cookieClearBlock, forKeyedSubscript: "__codaCookieClear" as NSString)
     }
+
     // MARK: - 编码接口
+
     private func installCodecBridge(_ context: JSContext) {
         let base64Encode: @convention(block) (String) -> String = { value in
             Data(value.utf8).base64EncodedString()
         }
+
         let base64Decode: @convention(block) (String) -> String = { value in
             guard let data = Data(base64Encoded: value) else {
                 return ""
             }
             return String(data: data, encoding: .utf8) ?? ""
         }
+
         let utf8Encode: @convention(block) (String) -> [UInt8] = { value in
             Array(value.utf8)
         }
+
         let utf8Decode: @convention(block) (JSValue) -> String = { value in
-            let array = value.toArray() as? [NSNumber] ?? []
-            let data = Data(array.map { UInt8(truncating: $0) })
+            let data = Self.data(from: value)
             return String(data: data, encoding: .utf8) ?? ""
         }
+
         let hexEncode: @convention(block) (JSValue) -> String = { value in
-            let array = value.toArray() as? [NSNumber] ?? []
-            return array
-                .map { String(format: "%02x", UInt8(truncating: $0)) }
+            Self.data(from: value)
+                .map { String(format: "%02x", $0) }
                 .joined()
         }
+
         let hexDecode: @convention(block) (String) -> [UInt8] = { value in
-            let cleaned = value
-                .replacingOccurrences(of: " ", with: "")
-                .replacingOccurrences(of: "0x", with: "")
-            var bytes: [UInt8] = []
-            var index = cleaned.startIndex
-            while index < cleaned.endIndex {
-                let next = cleaned.index(index, offsetBy: 2, limitedBy: cleaned.endIndex)
-                    ?? cleaned.endIndex
-                let part = String(cleaned[index..<next])
-                guard let byte = UInt8(part, radix: 16) else {
-                    return []
-                }
-                bytes.append(byte)
-                index = next
-            }
-            return bytes
+            Self.dataFromHex(value).map { $0 }
         }
+
         context.setObject(base64Encode, forKeyedSubscript: "__codaBase64Encode" as NSString)
         context.setObject(base64Decode, forKeyedSubscript: "__codaBase64Decode" as NSString)
         context.setObject(utf8Encode, forKeyedSubscript: "__codaUTF8Encode" as NSString)
@@ -561,14 +660,382 @@ final class CodaPluginRuntime: NSObject {
         context.setObject(hexEncode, forKeyedSubscript: "__codaHexEncode" as NSString)
         context.setObject(hexDecode, forKeyedSubscript: "__codaHexDecode" as NSString)
     }
+
+    // MARK: - 加密接口
+
+    private func installCryptoBridge(_ context: JSContext) {
+
+        let md5Block: @convention(block) (JSValue, String) -> String = {
+            value, output in
+
+            let data = Self.data(from: value)
+            let digest = Insecure.MD5.hash(data: data)
+            return Self.formatCryptoOutput(Data(digest), output: output)
+        }
+
+        let sha1Block: @convention(block) (JSValue, String) -> String = {
+            value, output in
+
+            let data = Self.data(from: value)
+            let digest = Insecure.SHA1.hash(data: data)
+            return Self.formatCryptoOutput(Data(digest), output: output)
+        }
+
+        let randomBlock: @convention(block) (Int) -> [UInt8] = { count in
+            guard count > 0, count <= 1_048_576 else {
+                return []
+            }
+
+            var bytes = [UInt8](repeating: 0, count: count)
+            let status = SecRandomCopyBytes(
+                kSecRandomDefault,
+                count,
+                &bytes
+            )
+
+            return status == errSecSuccess ? bytes : []
+        }
+
+        let uuidBlock: @convention(block) () -> String = {
+            UUID().uuidString.lowercased()
+        }
+
+        let aesBlock: @convention(block) (
+            JSValue,
+            JSValue,
+            JSValue
+        ) -> JSValue = { [weak self] payload, keyValue, optionsValue in
+
+            guard let self else {
+                return JSValue(undefinedIn: context)
+            }
+
+            do {
+                let options = optionsValue.toDictionary() as? [String: Any] ?? [:]
+                let mode = (options["mode"] as? String ?? "cbc").lowercased()
+                let output = options["output"] as? String ?? "base64"
+
+                let input = Self.data(from: payload)
+                let key = Self.data(from: keyValue)
+
+                let result: Data
+
+                if mode == "gcm" {
+                    let nonceData: Data
+
+                    if let ivValue = optionsValue.objectForKeyedSubscript("iv"),
+                       !ivValue.isUndefined,
+                       !ivValue.isNull {
+                        nonceData = Self.data(from: ivValue)
+                    } else {
+                        nonceData = Data()
+                    }
+
+                    let nonce = nonceData.isEmpty
+                        ? AES.GCM.Nonce()
+                        : try AES.GCM.Nonce(data: nonceData)
+
+                    let symmetricKey = SymmetricKey(data: key)
+
+                    let sealed = try AES.GCM.seal(
+                        input,
+                        using: symmetricKey,
+                        nonce: nonce
+                    )
+
+                    // 返回 ciphertext + tag，不包含 nonce。
+                    result = sealed.ciphertext + sealed.tag
+                } else {
+                    let iv: Data
+
+                    if let ivValue = optionsValue.objectForKeyedSubscript("iv"),
+                       !ivValue.isUndefined,
+                       !ivValue.isNull {
+                        iv = Self.data(from: ivValue)
+                    } else {
+                        iv = key
+                    }
+
+                    result = try Self.aesCBCEncrypt(
+                        input,
+                        key: key,
+                        iv: iv
+                    )
+                }
+
+                return Self.makeJSOutput(result, format: output, context: context)
+
+            } catch {
+                self.log("AES 加密失败：\(error.localizedDescription)")
+                return JSValue(undefinedIn: context)
+            }
+        }
+
+        let rsaBlock: @convention(block) (
+            JSValue,
+            JSValue,
+            JSValue
+        ) -> JSValue = { [weak self] payload, keyValue, optionsValue in
+
+            guard let self else {
+                return JSValue(undefinedIn: context)
+            }
+
+            do {
+                let options = optionsValue.toDictionary() as? [String: Any] ?? [:]
+                let output = options["output"] as? String ?? "base64"
+
+                let input = Self.data(from: payload)
+                let keyData = Self.data(from: keyValue)
+
+                let encrypted = try Self.rsaEncrypt(
+                    input,
+                    publicKeyData: keyData
+                )
+
+                return Self.makeJSOutput(
+                    encrypted,
+                    format: output,
+                    context: context
+                )
+
+            } catch {
+                self.log("RSA 加密失败：\(error.localizedDescription)")
+                return JSValue(undefinedIn: context)
+            }
+        }
+
+        context.setObject(md5Block, forKeyedSubscript: "__codaMD5" as NSString)
+        context.setObject(sha1Block, forKeyedSubscript: "__codaSHA1" as NSString)
+        context.setObject(randomBlock, forKeyedSubscript: "__codaRandomBytes" as NSString)
+        context.setObject(uuidBlock, forKeyedSubscript: "__codaUUID" as NSString)
+        context.setObject(aesBlock, forKeyedSubscript: "__codaAESEncrypt" as NSString)
+        context.setObject(rsaBlock, forKeyedSubscript: "__codaRSAEncrypt" as NSString)
+    }
+
+    // MARK: - 数据转换
+
+    private static func data(from value: JSValue) -> Data {
+        if value.isString {
+            return Data((value.toString() ?? "").utf8)
+        }
+
+        if let array = value.toArray() as? [NSNumber] {
+            return Data(array.map { UInt8(truncating: $0) })
+        }
+
+        if let dictionary = value.toDictionary() as? [String: Any],
+           let bytes = dictionary["data"] as? [NSNumber] {
+            return Data(bytes.map { UInt8(truncating: $0) })
+        }
+
+        return Data()
+    }
+
+    private static func dataFromHex(_ value: String) -> Data {
+        let cleaned = value
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "0x", with: "")
+            .replacingOccurrences(of: "0X", with: "")
+
+        guard cleaned.count.isMultiple(of: 2) else {
+            return Data()
+        }
+
+        var result = Data()
+        var index = cleaned.startIndex
+
+        while index < cleaned.endIndex {
+            let next = cleaned.index(index, offsetBy: 2)
+            let part = cleaned[index..<next]
+
+            guard let byte = UInt8(part, radix: 16) else {
+                return Data()
+            }
+
+            result.append(byte)
+            index = next
+        }
+
+        return result
+    }
+
+    private static func formatCryptoOutput(
+        _ data: Data,
+        output: String
+    ) -> String {
+        switch output.lowercased() {
+        case "base64":
+            return data.base64EncodedString()
+        case "hex":
+            return data.map { String(format: "%02x", $0) }.joined()
+        default:
+            return data.map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    private static func makeJSOutput(
+        _ data: Data,
+        format: String,
+        context: JSContext
+    ) -> JSValue {
+        switch format.lowercased() {
+        case "hex":
+            let value = data.map { String(format: "%02x", $0) }.joined()
+            return JSValue(object: value, in: context)
+
+        case "bytes":
+            let bytes = data.map { NSNumber(value: $0) }
+            return JSValue(object: bytes, in: context)
+
+        default:
+            return JSValue(
+                object: data.base64EncodedString(),
+                in: context
+            )
+        }
+    }
+
+    // MARK: - AES-CBC
+
+    private static func aesCBCEncrypt(
+        _ input: Data,
+        key: Data,
+        iv: Data
+    ) throws -> Data {
+
+        guard [16, 24, 32].contains(key.count) else {
+            throw NSError(
+                domain: "CodaCrypto",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "AES 密钥长度必须为 16、24 或 32 字节"]
+            )
+        }
+
+        guard iv.count == kCCBlockSizeAES128 else {
+            throw NSError(
+                domain: "CodaCrypto",
+                code: -2,
+                userInfo: [NSLocalizedDescriptionKey: "AES-CBC IV 必须为 16 字节"]
+            )
+        }
+
+        let outputLength = input.count + kCCBlockSizeAES128
+        var output = Data(count: outputLength)
+        var movedBytes = 0
+
+        let status = output.withUnsafeMutableBytes { outputBuffer in
+            input.withUnsafeBytes { inputBuffer in
+                key.withUnsafeBytes { keyBuffer in
+                    iv.withUnsafeBytes { ivBuffer in
+
+                        CCCrypt(
+                            CCOperation(kCCEncrypt),
+                            CCAlgorithm(kCCAlgorithmAES),
+                            CCOptions(kCCOptionPKCS7Padding),
+                            keyBuffer.baseAddress,
+                            key.count,
+                            ivBuffer.baseAddress,
+                            inputBuffer.baseAddress,
+                            input.count,
+                            outputBuffer.baseAddress,
+                            outputLength,
+                            &movedBytes
+                        )
+                    }
+                }
+            }
+        }
+
+        guard status == kCCSuccess else {
+            throw NSError(
+                domain: "CodaCrypto",
+                code: Int(status),
+                userInfo: [NSLocalizedDescriptionKey: "AES-CBC 加密失败"]
+            )
+        }
+
+        output.count = movedBytes
+        return output
+    }
+
+    // MARK: - RSA 公钥加密
+
+    private static func rsaEncrypt(
+        _ input: Data,
+        publicKeyData: Data
+    ) throws -> Data {
+
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPublic,
+            kSecAttrKeySizeInBits as String: publicKeyData.count * 8
+        ]
+
+        var creationError: Unmanaged<CFError>?
+
+        guard let publicKey = SecKeyCreateWithData(
+            publicKeyData as CFData,
+            attributes as CFDictionary,
+            &creationError
+        ) else {
+            let message = creationError?.takeRetainedValue().localizedDescription
+                ?? "无法读取 RSA 公钥"
+
+            throw NSError(
+                domain: "CodaCrypto",
+                code: -3,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        }
+
+        let algorithm = SecKeyAlgorithm.rsaEncryptionPKCS1
+
+        guard SecKeyIsAlgorithmSupported(
+            publicKey,
+            .encrypt,
+            algorithm
+        ) else {
+            throw NSError(
+                domain: "CodaCrypto",
+                code: -4,
+                userInfo: [NSLocalizedDescriptionKey: "当前 RSA 公钥不支持 PKCS#1 加密"]
+            )
+        }
+
+        var encryptionError: Unmanaged<CFError>?
+
+        guard let encrypted = SecKeyCreateEncryptedData(
+            publicKey,
+            algorithm,
+            input as CFData,
+            &encryptionError
+        ) else {
+            let message = encryptionError?.takeRetainedValue().localizedDescription
+                ?? "RSA 加密失败"
+
+            throw NSError(
+                domain: "CodaCrypto",
+                code: -5,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        }
+
+        return encrypted as Data
+    }
+
     // MARK: - SHA-256
+
     static func sha256(of fileURL: URL) throws -> String {
         let data = try Data(contentsOf: fileURL)
         let digest = SHA256.hash(data: data)
+
         return digest
             .map { String(format: "%02x", $0) }
             .joined()
     }
+
     static func verifySHA256(
         fileURL: URL,
         expected: String
@@ -576,26 +1043,36 @@ final class CodaPluginRuntime: NSObject {
         let actual = try sha256(of: fileURL)
         return actual.lowercased() == expected.lowercased()
     }
+
     // MARK: - 卸载插件
+
     func unloadPlugin() {
         network?.invalidate()
         network = nil
+
         jsContext = nil
         storage = nil
         manifest = nil
         pluginDirectory = nil
+
         registeredSources.removeAll()
+
         log("插件已卸载")
     }
+
     // MARK: - 状态
+
     var isLoaded: Bool {
         jsContext != nil && manifest != nil
     }
+
     // MARK: - 日志
+
     private func log(_ message: String) {
         onLog?(message)
         print("[VYORA Coda] \(message)")
     }
+
     deinit {
         network?.invalidate()
     }
