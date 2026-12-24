@@ -18,6 +18,7 @@
 		A00000000000000000000009 = {isa = PBXBuildFile; fileRef = B00000000000000000000010; };
 		A00000000000000000000010 = {isa = PBXBuildFile; fileRef = B00000000000000000000011; };
 		A00000000000000000000011 = {isa = PBXBuildFile; fileRef = B00000000000000000000012; };
+		A00000000000000000000012 = {isa = PBXBuildFile; productRef = X00000000000000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -39,7 +40,9 @@
 		C00000000000000000000002 = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+				A00000000000000000000012,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -83,6 +86,9 @@
 			buildRules = ();
 			dependencies = ();
 			name = VYORA;
+			packageProductDependencies = (
+				X00000000000000000000001,
+			);
 			productName = VYORA;
 			productReference = B00000000000000000000006;
 			productType = "com.apple.product-type.application";
@@ -216,6 +222,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		Y00000000000000000000001 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.9.20;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		X00000000000000000000001 = {
+			isa = XCSwiftPackageProductDependency;
+			package = Y00000000000000000000001;
+			productName = ZIPFoundation;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = G00000000000000000000001;
 }
