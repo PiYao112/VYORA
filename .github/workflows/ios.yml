@@ -18,8 +18,34 @@ jobs:
         run: |
           xcodebuild -list -project "./VYORA.xcodeproj"
 
+      - name: Resolve Swift Package Dependencies
+        run: |
+          set -o pipefail
+
+          xcodebuild \
+            -resolvePackageDependencies \
+            -project "./VYORA.xcodeproj" \
+            -scheme "VYORA" \
+            2>&1 | tee package-resolution.log
+
+      - name: Check Package Resolution
+        if: always()
+        run: |
+          echo "检查 Swift Package 解析结果"
+
+          find "./VYORA.xcodeproj" \
+            -name "Package.resolved" \
+            -print
+
+          echo "依赖解析日志："
+          if [ -f package-resolution.log ]; then
+            tail -n 80 package-resolution.log
+          fi
+
       - name: Build VYORA for iPhone
         run: |
+          set -o pipefail
+
           xcodebuild \
             -project "./VYORA.xcodeproj" \
             -scheme "VYORA" \
@@ -29,13 +55,17 @@ jobs:
             -derivedDataPath build \
             ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee build.log
 
       - name: Package VYORA IPA
         if: success()
         run: |
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/VYORA.app Payload/
+
+          cp -R \
+            build/Build/Products/Release-iphoneos/VYORA.app \
+            Payload/
+
           /usr/bin/zip -r VYORA.ipa Payload
 
       - name: Upload VYORA IPA
@@ -44,3 +74,13 @@ jobs:
         with:
           name: VYORA-IPA
           path: VYORA.ipa
+
+      - name: Upload Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VYORA-Build-Logs
+          path: |
+            package-resolution.log
+            build.log
+          if-no-files-found: ignore
