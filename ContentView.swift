@@ -59,7 +59,6 @@ struct ContentView: View {
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
     @State private var selectedTab: VYORATab = .player
-    @Namespace private var tabGlassAnimation
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
@@ -104,12 +103,45 @@ struct ContentView: View {
         ZStack {
             backgroundView
 
-            selectedPage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    floatingTabBar
-                }
-                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selectedTab)
+            TabView(selection: $selectedTab) {
+                playerPage
+                    .tabItem {
+                        Label("播放", systemImage: "play.circle.fill")
+                    }
+                    .tag(VYORATab.player)
+
+                MusicLibraryView()
+                    .environmentObject(audio)
+                    .tabItem {
+                        Label("曲库", systemImage: "music.note.list")
+                    }
+                    .tag(VYORATab.library)
+
+                visualizerTab
+                    .tabItem {
+                        Label("视觉", systemImage: "waveform.path")
+                    }
+                    .tag(VYORATab.visualizer)
+
+                equalizerTab
+                    .tabItem {
+                        Label("音效", systemImage: "slider.horizontal.3")
+                    }
+                    .tag(VYORATab.equalizer)
+
+                CodaPluginHostView()
+                    .tabItem {
+                        Label("音源", systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    .tag(VYORATab.plugins)
+
+                settingsView
+                    .tabItem {
+                        Label("设置", systemImage: "gearshape.fill")
+                    }
+                    .tag(VYORATab.settings)
+            }
+            .tint(vyoraAccent)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -160,222 +192,6 @@ struct ContentView: View {
     }
 
     // MARK: - 播放主页
-
-    @ViewBuilder
-    private var selectedPage: some View {
-        switch selectedTab {
-        case .player:
-            playerPage
-        case .library:
-            MusicLibraryView().environmentObject(audio)
-        case .visualizer:
-            visualizerTab
-        case .equalizer:
-            equalizerTab
-        case .plugins:
-            CodaPluginHostView()
-        case .settings:
-            settingsView
-        }
-    }
-
-    // 六项 Liquid Glass 导航：系统材质、分层透明与中性白色高光描边。
-    // iOS 26+ 使用原生玻璃效果；iOS 16–25 使用 Ultra Thin Material 兼容呈现。
-    @ViewBuilder
-    private var floatingTabBar: some View {
-        GeometryReader { geo in
-            Group {
-                if #available(iOS 26.0, *) {
-                    GlassEffectContainer(spacing: 10) {
-                        tabButtons
-                    }
-                    .padding(7)
-                    .background {
-                        Capsule()
-                            .fill(.clear)
-                            .glassEffect(.regular.interactive(), in: Capsule())
-                    }
-                    .overlay {
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: .white.opacity(0.13), location: 0),
-                                        .init(color: .white.opacity(0.045), location: 0.48),
-                                        .init(color: .clear, location: 1)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .allowsHitTesting(false)
-                    }
-                    .overlay {
-                        Capsule()
-                            .stroke(
-                                LinearGradient(
-                                    colors: [
-                                        .white.opacity(0.68),
-                                        .white.opacity(0.24),
-                                        .white.opacity(0.10),
-                                        .white.opacity(0.34)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 0.85
-                            )
-                            .allowsHitTesting(false)
-                    }
-                    .overlay(alignment: .top) {
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [.white.opacity(0.72), .white.opacity(0.20), .clear],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(height: 1.15)
-                            .padding(.horizontal, 27)
-                            .padding(.top, 1)
-                            .allowsHitTesting(false)
-                    }
-                } else {
-                    tabButtons
-                        .padding(7)
-                        .background {
-                            ZStack {
-                                Capsule().fill(.ultraThinMaterial)
-                                Capsule().fill(
-                                    LinearGradient(
-                                        stops: [
-                                            .init(color: .white.opacity(0.16), location: 0),
-                                            .init(color: .white.opacity(0.055), location: 0.52),
-                                            .init(color: .black.opacity(0.10), location: 1)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            }
-                        }
-                        .overlay {
-                            Capsule()
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [.white.opacity(0.64), .white.opacity(0.22), .white.opacity(0.12)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 0.9
-                                )
-                                .allowsHitTesting(false)
-                        }
-                        .overlay(alignment: .top) {
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [.white.opacity(0.70), .white.opacity(0.18), .clear],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .frame(height: 1.2)
-                                .padding(.horizontal, 27)
-                                .padding(.top, 1)
-                                .allowsHitTesting(false)
-                        }
-                }
-            }
-            .contentShape(Capsule())
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { value in
-                        let width = max(geo.size.width - 14, 1)
-                        let index = min(max(Int((value.location.x - 7) / (width / 6)), 0), 5)
-                        let tabs: [VYORATab] = [
-                            .player, .library, .visualizer, .equalizer, .plugins, .settings
-                        ]
-                        if selectedTab != tabs[index] {
-                            withAnimation(.interactiveSpring(response: 0.34, dampingFraction: 0.82)) {
-                                selectedTab = tabs[index]
-                            }
-                        }
-                    }
-            )
-            .shadow(color: .black.opacity(0.24), radius: 18, y: 8)
-        }
-        .frame(height: 66)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-    }
-
-    private var tabButtons: some View {
-        HStack(spacing: 1) {
-            tabBarItem(.player, "播放", "play.circle.fill")
-            tabBarItem(.library, "曲库", "music.note.list")
-            tabBarItem(.visualizer, "视觉", "waveform.path")
-            tabBarItem(.equalizer, "音效", "slider.horizontal.3")
-            tabBarItem(.plugins, "音源", "dot.radiowaves.left.and.right")
-            tabBarItem(.settings, "设置", "gearshape.fill")
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func tabBarItem(_ tab: VYORATab, _ title: String, _ icon: String) -> some View {
-        let selected = selectedTab == tab
-
-        return Button {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                selectedTab = tab
-            }
-        } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: selected ? .semibold : .regular))
-                Text(title)
-                    .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            // 沿用之前五项导航的文字配色：选中纯白，未选中半透明白。
-            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.55))
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background {
-                if selected {
-                    if #available(iOS 26.0, *) {
-                        Capsule()
-                            .fill(.clear)
-                            .glassEffect(.regular.interactive(), in: Capsule())
-                            .overlay {
-                                Capsule().stroke(.white.opacity(0.42), lineWidth: 0.75)
-                            }
-                            .glassEffectID("selected-tab", in: tabGlassAnimation)
-                    } else {
-                        Capsule()
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                Capsule().fill(
-                                    LinearGradient(
-                                        colors: [.white.opacity(0.22), .white.opacity(0.08), .clear],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            }
-                            .overlay {
-                                Capsule().stroke(.white.opacity(0.54), lineWidth: 0.85)
-                            }
-                            .matchedGeometryEffect(id: "selected-tab-fallback", in: tabGlassAnimation)
-                    }
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-    }
 
     private var playerPage: some View {
         GeometryReader { proxy in
