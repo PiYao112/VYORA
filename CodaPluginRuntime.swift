@@ -1,44 +1,74 @@
+
 import Foundation
 import JavaScriptCore
 import CryptoKit
 
 // MARK: - 多语言文本
 
-/// Coda 插件清单中的 name / description 既可能是字符串，也可能是本地化字典。
 struct CodaLocalizedText: Decodable {
-    let values: [String: String]
+    let value: String
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        if let value = try? container.decode(String.self) {
-            values = ["zh-Hans": value, "en": value]
-        } else {
-            values = try container.decode([String: String].self)
-        }
-    }
 
-    var displayName: String {
-        values["zh-Hans"] ?? values["zh-CN"] ?? values["zh"] ?? values["en"] ?? values.values.first ?? ""
+        if let string = try? container.decode(String.self) {
+            value = string
+            return
+        }
+
+        let dictionary = try container.decode([String: String].self)
+
+        value = dictionary["zh-Hans"]
+            ?? dictionary["zh"]
+            ?? dictionary["en"]
+            ?? dictionary.values.first
+            ?? "未命名插件"
     }
 }
 
 // MARK: - 插件清单
 
 struct CodaPluginManifest: Decodable {
-    let coda: Int?
     let id: String
-    let name: CodaLocalizedText
+    let name: String
     let version: String
     let main: String
-    let author: String?
-    let description: CodaLocalizedText?
-    let host: String?
     let permissions: [String]?
     let hosts: [String]?
-    let secrets: [String]?
 
-    var displayName: String { name.displayName }
-    var displayDescription: String { description?.displayName ?? "" }
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case version
+        case main
+        case permissions
+        case hosts
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        id = try container.decode(String.self, forKey: .id)
+
+        let localizedName = try container.decode(
+            CodaLocalizedText.self,
+            forKey: .name
+        )
+        name = localizedName.value
+
+        version = try container.decode(String.self, forKey: .version)
+        main = try container.decode(String.self, forKey: .main)
+
+        permissions = try container.decodeIfPresent(
+            [String].self,
+            forKey: .permissions
+        )
+
+        hosts = try container.decodeIfPresent(
+            [String].self,
+            forKey: .hosts
+        )
+    }
 }
 
 // MARK: - 已注册音乐源
@@ -61,7 +91,7 @@ final class CodaPluginRuntime: NSObject {
 
     var onLog: ((String) -> Void)?
 
-    // MARK: 加载已解压插件
+    // MARK: 加载插件
 
     func loadPlugin(from directory: URL) throws {
 
@@ -79,18 +109,18 @@ final class CodaPluginRuntime: NSObject {
         )
 
         guard !decodedManifest.id.isEmpty,
-              !decodedManifest.displayName.isEmpty,
+              !decodedManifest.name.isEmpty,
               !decodedManifest.main.isEmpty else {
             throw PluginError.invalidManifest
         }
 
-        let mainURL = directory.appendingPathComponent(decodedManifest.main)
+        let mainURL = directory
+            .appendingPathComponent(decodedManifest.main)
             .standardizedFileURL
 
         let rootPath = directory.standardizedFileURL.path
-        let mainPath = mainURL.path
 
-        guard mainPath.hasPrefix(rootPath + "/") else {
+        guard mainURL.path.hasPrefix(rootPath + "/") else {
             throw PluginError.invalidMainPath
         }
 
@@ -109,7 +139,7 @@ final class CodaPluginRuntime: NSObject {
 
         try executePlugin(script)
 
-        log("插件加载完成：\(decodedManifest.displayName)")
+        log("插件加载完成：\(decodedManifest.name)")
     }
 
     // MARK: JavaScriptCore
@@ -127,7 +157,8 @@ final class CodaPluginRuntime: NSObject {
             self?.log("JavaScript 错误：\(message)")
         }
 
-        // 插件注册音乐源的宿主接口
+        // 注册音乐源
+
         let registerSource: @convention(block) (JSValue) -> Void = {
             [weak self] value in
 
@@ -136,9 +167,16 @@ final class CodaPluginRuntime: NSObject {
                 return
             }
 
-            let id = dictionary["id"] as? String ?? UUID().uuidString
-            let name = dictionary["name"] as? String ?? "未命名音乐源"
-            let description = dictionary["description"] as? String ?? ""
+            let id = dictionary["id"] as? String
+                ?? UUID().uuidString
+
+            let name = Self.localizedValue(
+                dictionary["name"]
+            ) ?? "未命名音乐源"
+
+            let description = Self.localizedValue(
+                dictionary["description"]
+            ) ?? ""
 
             let source = CodaRegisteredSource(
                 id: id,
@@ -146,7 +184,9 @@ final class CodaPluginRuntime: NSObject {
                 description: description
             )
 
-            if !self.registeredSources.contains(where: { $0.id == id }) {
+            if !self.registeredSources.contains(where: {
+                $0.id == id
+            }) {
                 self.registeredSources.append(source)
                 self.log("注册音乐源：\(name)")
             }
@@ -157,20 +197,41 @@ final class CodaPluginRuntime: NSObject {
             forKeyedSubscript: "__codaRegisterSource" as NSString
         )
 
-        // 建立基础 Coda 插件对象
+        // 基础 Coda 对象
+
         let bootstrap = """
         var module = { exports: {} };
-
         var exports = module.exports;
+
+        var console = {
+            log: function(message) {
+                // 日志由宿主接收
+            },
+            error: function(message) {
+                // 错误由宿主接收
+            },
+            warn: function(message) {},
+            info: function(message) {}
+        };
 
         var coda = {
             sources: {
                 register: function(source) {
-                    if (typeof source !== "object" || source === null) {
+                    if (
+                        typeof source !== "object" ||
+                        source === null
+                    ) {
                         throw new Error("Invalid music source");
                     }
 
                     __codaRegisterSource(source);
+                },
+
+                error: function(code, message, details) {
+                    var error = new Error(String(message || code));
+                    error.code = code;
+                    error.details = details;
+                    return error;
                 }
             },
 
@@ -178,15 +239,6 @@ final class CodaPluginRuntime: NSObject {
                 log: function(message) {
                     console.log(String(message));
                 }
-            }
-        };
-
-        var console = {
-            log: function(message) {
-                // 日志由宿主统一接收
-            },
-            error: function(message) {
-                // 错误由宿主统一接收
             }
         };
         """
@@ -199,6 +251,8 @@ final class CodaPluginRuntime: NSObject {
             )
         }
 
+        // 执行插件代码
+
         context.evaluateScript(script)
 
         if let exception = context.exception {
@@ -207,7 +261,8 @@ final class CodaPluginRuntime: NSObject {
             )
         }
 
-        // 执行插件入口
+        // 执行 activate
+
         let activateScript = """
         (function() {
             if (
@@ -232,14 +287,34 @@ final class CodaPluginRuntime: NSObject {
         }
 
         guard result?.toBool() == true else {
-            log("提示：插件没有提供 activate 入口")
+            log("插件没有提供 activate 入口")
             return
         }
 
         log("JavaScript 插件入口执行完成")
     }
 
-    // MARK: SHA-256 文件校验
+    // MARK: 多语言字段解析
+
+    private static func localizedValue(
+        _ value: Any?
+    ) -> String? {
+
+        if let string = value as? String {
+            return string
+        }
+
+        if let dictionary = value as? [String: Any] {
+            return dictionary["zh-Hans"] as? String
+                ?? dictionary["zh"] as? String
+                ?? dictionary["en"] as? String
+                ?? dictionary.values.first as? String
+        }
+
+        return nil
+    }
+
+    // MARK: SHA-256
 
     static func sha256(of fileURL: URL) throws -> String {
 
@@ -261,7 +336,7 @@ final class CodaPluginRuntime: NSObject {
         return actual.lowercased() == expected.lowercased()
     }
 
-    // MARK: 插件状态
+    // MARK: 卸载插件
 
     func unloadPlugin() {
 
@@ -277,13 +352,15 @@ final class CodaPluginRuntime: NSObject {
         jsContext != nil && manifest != nil
     }
 
+    // MARK: 日志
+
     private func log(_ message: String) {
         onLog?(message)
         print("[VYORA Coda] \(message)")
     }
 }
 
-// MARK: - 错误类型
+// MARK: - 插件错误
 
 enum PluginError: LocalizedError {
 
