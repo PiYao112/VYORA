@@ -38,6 +38,13 @@ private enum VYORATab: Hashable {
     case player, library, visualizer, equalizer, plugins, settings
 }
 
+private struct VYORAGitHubRelease: Decodable {
+    let tag_name: String
+    let html_url: String
+    let name: String?
+    let body: String?
+}
+
 struct ContentView: View {
     @EnvironmentObject private var audio: AudioEngineManager
 
@@ -64,30 +71,31 @@ struct ContentView: View {
     @State private var visualizerSensitivity: Double = 1.5
     @State private var visualizerColor: Color = .cyan
 
+    @State private var isCheckingForUpdates = false
+    @State private var latestReleaseVersion: String?
+    @State private var latestReleaseURL: URL?
+    @State private var updateMessage = "尚未检查更新"
+
     private let frequencies = ["60 Hz", "250 Hz", "1 kHz", "4 kHz", "12 kHz"]
+    private let repositoryURL = URL(string: "https://github.com/PiYao112/VYORA")!
+
+    private var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
 
     private var themeColors: [Color] {
         switch themeName {
         case "海蓝":
-            return [
-                Color(red: 0.025, green: 0.10, blue: 0.20),
-                Color(red: 0.025, green: 0.22, blue: 0.30),
-                .black
-            ]
+            return [Color(red: 0.025, green: 0.10, blue: 0.20),
+                    Color(red: 0.025, green: 0.22, blue: 0.30), .black]
         case "玫瑰":
-            return [
-                Color(red: 0.20, green: 0.055, blue: 0.16),
-                Color(red: 0.20, green: 0.035, blue: 0.12),
-                .black
-            ]
+            return [Color(red: 0.20, green: 0.055, blue: 0.16),
+                    Color(red: 0.20, green: 0.035, blue: 0.12), .black]
         case "纯黑":
             return [.black, Color(white: 0.045), .black]
         default:
-            return [
-                Color(red: 0.10, green: 0.055, blue: 0.23),
-                Color(red: 0.035, green: 0.055, blue: 0.16),
-                .black
-            ]
+            return [Color(red: 0.10, green: 0.055, blue: 0.23),
+                    Color(red: 0.035, green: 0.055, blue: 0.16), .black]
         }
     }
 
@@ -97,40 +105,28 @@ struct ContentView: View {
 
             TabView(selection: $selectedTab) {
                 playerPage
-                    .tabItem {
-                        Label("播放", systemImage: "play.circle.fill")
-                    }
+                    .tabItem { Label("播放", systemImage: "play.circle.fill") }
                     .tag(VYORATab.player)
 
                 MusicLibraryView()
                     .environmentObject(audio)
-                    .tabItem {
-                        Label("音乐库", systemImage: "music.note.list")
-                    }
+                    .tabItem { Label("音乐库", systemImage: "music.note.list") }
                     .tag(VYORATab.library)
 
                 visualizerTab
-                    .tabItem {
-                        Label("可视化", systemImage: "waveform.path")
-                    }
+                    .tabItem { Label("可视化", systemImage: "waveform.path") }
                     .tag(VYORATab.visualizer)
 
                 equalizerTab
-                    .tabItem {
-                        Label("均衡器", systemImage: "slider.horizontal.3")
-                    }
+                    .tabItem { Label("均衡器", systemImage: "slider.horizontal.3") }
                     .tag(VYORATab.equalizer)
 
                 CodaPluginHostView()
-                    .tabItem {
-                        Label("音乐源", systemImage: "waveform")
-                    }
+                    .tabItem { Label("音乐源", systemImage: "waveform") }
                     .tag(VYORATab.plugins)
 
                 settingsView
-                    .tabItem {
-                        Label("设置", systemImage: "gearshape.fill")
-                    }
+                    .tabItem { Label("设置", systemImage: "gearshape.fill") }
                     .tag(VYORATab.settings)
             }
             .tint(vyoraAccent)
@@ -141,9 +137,7 @@ struct ContentView: View {
                     showingImporter = false
                     handleImport(urls)
                 },
-                onCancel: {
-                    showingImporter = false
-                }
+                onCancel: { showingImporter = false }
             )
             .ignoresSafeArea()
         }
@@ -164,25 +158,16 @@ struct ContentView: View {
             if isImporting {
                 ZStack {
                     Color.black.opacity(0.68).ignoresSafeArea()
-
                     VStack(spacing: 14) {
-                        ProgressView()
-                            .tint(.white)
-                            .scaleEffect(1.3)
-
-                        Text("正在导入音乐…")
-                            .font(.headline)
-
+                        ProgressView().tint(.white).scaleEffect(1.3)
+                        Text("正在导入音乐…").font(.headline)
                         Text("请保持 VYORA 在前台")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.65))
                     }
                     .foregroundStyle(.white)
                     .padding(30)
-                    .background(
-                        .ultraThinMaterial,
-                        in: RoundedRectangle(cornerRadius: 24)
-                    )
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
                 }
             }
         }
@@ -190,116 +175,38 @@ struct ContentView: View {
             loadBackgroundImage()
             visualizerStyle = VisualizerStyle(rawValue: savedVisualizerStyle) ?? .spectrum
         }
-        .onChange(of: backgroundPath) { _ in
-            loadBackgroundImage()
-        }
+        .onChange(of: backgroundPath) { _ in loadBackgroundImage() }
         .preferredColorScheme(.dark)
     }
 
-    // MARK: - 液态玻璃主页
+    // MARK: - 播放主页
 
     private var playerPage: some View {
         GeometryReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 19) {
+                VStack(spacing: 18) {
                     header
-
                     compactVisualizerCard
-
                     nowPlayingCard(availableHeight: proxy.size.height)
-
                     playbackControls
-
                     volumeCard
 
-                    Button {
+                    actionButton(
+                        title: "导入音乐",
+                        icon: "plus.circle.fill",
+                        tint: .purple
+                    ) {
                         showingImporter = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 19))
-
-                            Text("导入音乐")
-                                .font(.system(size: 16, weight: .bold))
-
-                            Spacer()
-
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 13, weight: .bold))
-                                .opacity(0.7)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 20)
-                        .frame(height: 58)
-                        .background {
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .fill(.ultraThinMaterial)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [
-                                                    .purple.opacity(0.30),
-                                                    .blue.opacity(0.12),
-                                                    .clear
-                                                ],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                }
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .stroke(.white.opacity(0.22), lineWidth: 1)
-                                }
-                        }
                     }
-                    .buttonStyle(.plain)
                     .disabled(isImporting)
 
-                    Button {
+                    actionButton(
+                        title: "在线音乐",
+                        icon: "globe",
+                        tint: .cyan
+                    ) {
                         showingOnlineMusic = true
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "globe")
-                                .font(.system(size: 19))
-
-                            Text("在线音乐")
-                                .font(.system(size: 16, weight: .bold))
-
-                            Spacer()
-
-                            Image(systemName: "arrow.up.right")
-                                .font(.system(size: 13, weight: .bold))
-                                .opacity(0.7)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 20)
-                        .frame(height: 58)
-                        .background {
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .fill(.ultraThinMaterial)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .fill(
-                                            LinearGradient(
-                                                colors: [
-                                                    .cyan.opacity(0.22),
-                                                    .blue.opacity(0.16),
-                                                    .purple.opacity(0.12)
-                                                ],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                        )
-                                }
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .stroke(.white.opacity(0.20), lineWidth: 1)
-                                }
-                        }
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
@@ -310,13 +217,49 @@ struct ContentView: View {
         }
     }
 
+    private func actionButton(
+        title: String,
+        icon: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 19))
+                Text(title).font(.system(size: 16, weight: .bold))
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .opacity(0.7)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .frame(height: 58)
+            .background {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [tint.opacity(0.25), .blue.opacity(0.10), .clear],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(.white.opacity(0.20), lineWidth: 1)
+                    }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var backgroundView: some View {
         ZStack {
-            LinearGradient(
-                colors: themeColors,
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            LinearGradient(colors: themeColors, startPoint: .topLeading, endPoint: .bottomTrailing)
 
             Circle()
                 .fill(.purple.opacity(0.20))
@@ -341,11 +284,7 @@ struct ContentView: View {
             }
 
             LinearGradient(
-                colors: [
-                    .black.opacity(0.08),
-                    .black.opacity(0.42),
-                    .black.opacity(0.72)
-                ],
+                colors: [.black.opacity(0.08), .black.opacity(0.42), .black.opacity(0.72)],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -390,7 +329,6 @@ struct ContentView: View {
             backgroundImage = nil
             return
         }
-
         backgroundImage = UIImage(contentsOfFile: backgroundPath)
     }
 
@@ -401,27 +339,20 @@ struct ContentView: View {
                     Image(systemName: "waveform.path")
                         .font(.system(size: 23, weight: .bold))
                         .foregroundStyle(
-                            LinearGradient(
-                                colors: [.cyan, vyoraAccent, .pink],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                            LinearGradient(colors: [.cyan, vyoraAccent, .pink],
+                                           startPoint: .leading, endPoint: .trailing)
                         )
-
                     Text("VYORA")
                         .font(.system(size: 29, weight: .black, design: .rounded))
                         .tracking(2.5)
                         .foregroundStyle(.white)
                 }
-
                 Text("YOUR MUSIC. YOUR WORLD.")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(2.5)
                     .foregroundStyle(.white.opacity(0.52))
             }
-
             Spacer()
-
             Button {
                 showingAbout = true
             } label: {
@@ -430,10 +361,7 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 46)
                     .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle()
-                            .stroke(.white.opacity(0.22), lineWidth: 1)
-                    }
+                    .overlay { Circle().stroke(.white.opacity(0.22), lineWidth: 1) }
             }
         }
     }
@@ -445,16 +373,11 @@ struct ContentView: View {
             glassCard(radius: 23) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Label(
-                            "LIVE VISUALIZER",
-                            systemImage: "waveform"
-                        )
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(1.4)
-                        .foregroundStyle(.white.opacity(0.78))
-
+                        Label("LIVE VISUALIZER", systemImage: "waveform")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(1.4)
+                            .foregroundStyle(.white.opacity(0.78))
                         Spacer()
-
                         Text("24 EFFECTS")
                             .font(.system(size: 9, weight: .black))
                             .tracking(1)
@@ -465,11 +388,8 @@ struct ContentView: View {
                         ForEach(Array(audio.levels.enumerated()), id: \.offset) { item in
                             RoundedRectangle(cornerRadius: 3)
                                 .fill(
-                                    LinearGradient(
-                                        colors: [.cyan, vyoraAccent, .pink],
-                                        startPoint: .bottom,
-                                        endPoint: .top
-                                    )
+                                    LinearGradient(colors: [.cyan, vyoraAccent, .pink],
+                                                   startPoint: .bottom, endPoint: .top)
                                 )
                                 .frame(height: max(4, min(55, 55 * item.element)))
                                 .frame(maxWidth: .infinity)
@@ -482,11 +402,8 @@ struct ContentView: View {
                         Text("点击浏览 24 种动态效果")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.52))
-
                         Spacer()
-
-                        Image(systemName: "arrow.right")
-                            .foregroundStyle(.white.opacity(0.7))
+                        Image(systemName: "arrow.right").foregroundStyle(.white.opacity(0.7))
                     }
                 }
             }
@@ -504,13 +421,10 @@ struct ContentView: View {
                         .font(.system(size: 10, weight: .black))
                         .tracking(2.4)
                         .foregroundStyle(vyoraAccent)
-
                     Spacer()
-
                     Circle()
                         .fill(audio.isPlaying ? .mint : .white.opacity(0.35))
                         .frame(width: 7, height: 7)
-
                     Text(audio.isPlaying ? "PLAYING" : "READY")
                         .font(.system(size: 9, weight: .bold))
                         .tracking(1.2)
@@ -530,43 +444,30 @@ struct ContentView: View {
                                 endPoint: .bottomTrailing
                             )
                         )
-
                     Circle()
                         .fill(.purple.opacity(0.35))
                         .frame(width: 160, height: 160)
                         .blur(radius: 35)
-
-                    Circle()
-                        .stroke(.white.opacity(0.13), lineWidth: 1)
-                        .padding(24)
-
-                    Circle()
-                        .stroke(.white.opacity(0.10), lineWidth: 1)
-                        .padding(47)
-
-                    Circle()
-                        .stroke(.white.opacity(0.08), lineWidth: 1)
-                        .padding(70)
-
+                    ForEach([24.0, 47.0, 70.0], id: \.self) { inset in
+                        Circle()
+                            .stroke(.white.opacity(inset == 24 ? 0.13 : 0.09), lineWidth: 1)
+                            .padding(inset)
+                    }
                     VStack(spacing: 12) {
                         Image(systemName: "waveform")
                             .font(.system(size: 58, weight: .ultraLight))
                             .foregroundStyle(.white.opacity(0.92))
-
                         Image(systemName: "music.note")
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white.opacity(0.75))
                     }
-
                     VStack {
                         HStack {
                             Image(systemName: "sparkle")
                             Spacer()
                             Image(systemName: "sparkle")
                         }
-
                         Spacer()
-
                         HStack {
                             Image(systemName: "circle.hexagongrid.fill")
                             Spacer()
@@ -593,7 +494,6 @@ struct ContentView: View {
                         .minimumScaleFactor(0.78)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-
                     Text(audio.isPlaying ? "正在播放" : "准备播放")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.48))
@@ -612,9 +512,7 @@ struct ContentView: View {
 
                     HStack {
                         Text(audio.formatted(audio.currentTime))
-
                         Spacer()
-
                         Text(audio.formatted(audio.duration))
                     }
                     .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
@@ -624,95 +522,85 @@ struct ContentView: View {
         }
     }
 
+    // 一体式悬浮液态玻璃播放控制栏
     private var playbackControls: some View {
         HStack(spacing: 0) {
-            Spacer()
-
-            Button {
+            controlButton("backward.end.fill", size: 18) {
                 audio.playPrevious()
-            } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .frame(width: 55, height: 58)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle().stroke(.white.opacity(0.17), lineWidth: 1)
-                    }
             }
-
-            Spacer()
-
-            Button {
+            Spacer(minLength: 8)
+            controlButton("stop.fill", size: 15) {
                 audio.stop()
-            } label: {
-                Image(systemName: "stop.fill")
-                    .font(.system(size: 17))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 48, height: 48)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle().stroke(.white.opacity(0.15), lineWidth: 1)
-                    }
             }
-
-            Spacer()
+            Spacer(minLength: 8)
 
             Button {
-                if audio.isPlaying {
-                    audio.pause()
-                } else {
-                    audio.play()
-                }
+                if audio.isPlaying { audio.pause() } else { audio.play() }
             } label: {
                 Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 27, weight: .bold))
                     .foregroundStyle(.white)
                     .offset(x: audio.isPlaying ? 0 : 2)
-                    .frame(width: 76, height: 76)
+                    .frame(width: 66, height: 66)
                     .background {
                         Circle()
-                            .fill(.ultraThinMaterial)
-                            .overlay {
-                                Circle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color(red: 0.53, green: 0.37, blue: 1.0).opacity(0.92),
-                                                Color(red: 0.72, green: 0.40, blue: 0.92).opacity(0.82),
-                                                Color(red: 0.22, green: 0.55, blue: 1.0).opacity(0.70)
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
-                            }
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.58, green: 0.40, blue: 1),
+                                        Color(red: 0.75, green: 0.38, blue: 0.91),
+                                        Color(red: 0.20, green: 0.56, blue: 1)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .overlay { Circle().fill(.ultraThinMaterial.opacity(0.12)) }
                     }
-                    .overlay {
-                        Circle()
-                            .stroke(.white.opacity(0.48), lineWidth: 1.3)
-                    }
-                    .shadow(color: .purple.opacity(0.42), radius: 20, y: 8)
+                    .overlay { Circle().stroke(.white.opacity(0.55), lineWidth: 1.3) }
+                    .shadow(color: .purple.opacity(0.48), radius: 18, y: 7)
             }
+            .buttonStyle(.plain)
 
-            Spacer()
-
-            Button {
+            Spacer(minLength: 8)
+            controlButton("forward.end.fill", size: 18) {
                 audio.playNext()
-            } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .frame(width: 55, height: 58)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay {
-                        Circle().stroke(.white.opacity(0.17), lineWidth: 1)
-                    }
             }
-
-            Spacer()
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 19)
+        .padding(.vertical, 10)
+        .background {
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [.white.opacity(0.09), .clear, .purple.opacity(0.10)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+                .overlay { Capsule().stroke(.white.opacity(0.24), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func controlButton(
+        _ symbol: String,
+        size: CGFloat,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.88))
+                .frame(width: 46, height: 46)
+                .background(.white.opacity(0.055), in: Circle())
+                .overlay { Circle().stroke(.white.opacity(0.14), lineWidth: 1) }
+        }
         .buttonStyle(.plain)
     }
 
@@ -720,20 +608,14 @@ struct ContentView: View {
         glassCard(radius: 22) {
             VStack(spacing: 9) {
                 HStack {
-                    Label(
-                        "音量",
-                        systemImage: "speaker.wave.2.fill"
-                    )
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-
+                    Label("音量", systemImage: "speaker.wave.2.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
                     Spacer()
-
                     Text("\(Int(audio.volume * 100))%")
                         .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.65))
                 }
-
                 Slider(
                     value: Binding(
                         get: { Double(audio.volume) },
@@ -774,10 +656,7 @@ struct ContentView: View {
                                 .foregroundStyle(.white)
 
                             LazyVGrid(
-                                columns: [
-                                    GridItem(.flexible()),
-                                    GridItem(.flexible())
-                                ],
+                                columns: [GridItem(.flexible()), GridItem(.flexible())],
                                 spacing: 9
                             ) {
                                 ForEach(VisualizerStyle.allCases) { item in
@@ -787,24 +666,15 @@ struct ContentView: View {
                                     } label: {
                                         Text(item.rawValue)
                                             .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(
-                                                visualizerStyle == item
-                                                ? .white
-                                                : .white.opacity(0.75)
-                                            )
+                                            .foregroundStyle(visualizerStyle == item ? .white : .white.opacity(0.75))
                                             .frame(maxWidth: .infinity, minHeight: 43)
                                             .background(
-                                                visualizerStyle == item
-                                                ? vyoraAccent.opacity(0.55)
-                                                : .white.opacity(0.07),
+                                                visualizerStyle == item ? vyoraAccent.opacity(0.55) : .white.opacity(0.07),
                                                 in: RoundedRectangle(cornerRadius: 12)
                                             )
                                             .overlay {
                                                 RoundedRectangle(cornerRadius: 12)
-                                                    .stroke(
-                                                        .white.opacity(visualizerStyle == item ? 0.35 : 0.10),
-                                                        lineWidth: 1
-                                                    )
+                                                    .stroke(.white.opacity(visualizerStyle == item ? 0.35 : 0.10), lineWidth: 1)
                                             }
                                     }
                                     .buttonStyle(.plain)
@@ -812,30 +682,19 @@ struct ContentView: View {
                             }
                         }
 
-                        ColorPicker(
-                            "效果颜色",
-                            selection: $visualizerColor,
-                            supportsOpacity: false
-                        )
-                        .foregroundStyle(.white)
+                        ColorPicker("效果颜色", selection: $visualizerColor, supportsOpacity: false)
+                            .foregroundStyle(.white)
 
                         VStack(spacing: 7) {
                             HStack {
-                                Text("灵敏度")
-                                    .foregroundStyle(.white)
-
+                                Text("灵敏度").foregroundStyle(.white)
                                 Spacer()
-
                                 Text(String(format: "%.1f", visualizerSensitivity))
                                     .foregroundStyle(.white.opacity(0.7))
                                     .monospacedDigit()
                             }
-
-                            Slider(
-                                value: $visualizerSensitivity,
-                                in: 0.5...3.0
-                            )
-                            .tint(visualizerColor)
+                            Slider(value: $visualizerSensitivity, in: 0.5...3.0)
+                                .tint(visualizerColor)
                         }
                     }
                     .padding(17)
@@ -876,23 +735,16 @@ struct ContentView: View {
                         VStack(spacing: 10) {
                             HStack {
                                 Text(frequencies[index])
-
                                 Spacer()
-
-                                Text("\(Int(eqGains[index])) dB")
-                                    .monospacedDigit()
+                                Text("\(Int(eqGains[index])) dB").monospacedDigit()
                             }
                             .foregroundStyle(.white)
 
-                            Slider(
-                                value: $eqGains[index],
-                                in: -12...12,
-                                step: 1
-                            )
-                            .tint(.purple)
-                            .onChange(of: eqGains[index]) { value in
-                                audio.setEQGain(Float(value), band: index)
-                            }
+                            Slider(value: $eqGains[index], in: -12...12, step: 1)
+                                .tint(.purple)
+                                .onChange(of: eqGains[index]) { value in
+                                    audio.setEQGain(Float(value), band: index)
+                                }
                         }
                         .padding(17)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
@@ -921,7 +773,6 @@ struct ContentView: View {
 
     private func handleImport(_ urls: [URL]) {
         guard !urls.isEmpty, !isImporting else { return }
-
         isImporting = true
 
         Task { @MainActor in
@@ -933,9 +784,7 @@ struct ContentView: View {
                     try await audio.importAudio(url)
                     successCount += 1
                 } catch {
-                    failedFiles.append(
-                        "\(url.lastPathComponent)：\(error.localizedDescription)"
-                    )
+                    failedFiles.append("\(url.lastPathComponent)：\(error.localizedDescription)")
                 }
             }
 
@@ -951,7 +800,6 @@ struct ContentView: View {
 
                   \(failedFiles.joined(separator: "\n"))
                   """
-
             showingMessage = true
         }
     }
@@ -965,11 +813,7 @@ struct ContentView: View {
                     settingsSection("播放模式", icon: "repeat") {
                         Picker("播放模式", selection: $audio.playbackMode) {
                             ForEach(PlaybackMode.allCases) { mode in
-                                Label(
-                                    mode.rawValue,
-                                    systemImage: mode.symbol
-                                )
-                                .tag(mode)
+                                Label(mode.rawValue, systemImage: mode.symbol).tag(mode)
                             }
                         }
                         .pickerStyle(.menu)
@@ -990,28 +834,17 @@ struct ContentView: View {
                     }
 
                     settingsSection("自定义背景", icon: "photo") {
-                        PhotosPicker(
-                            selection: $selectedPhoto,
-                            matching: .images
-                        ) {
-                            Label(
-                                "从照片图库选择图片",
-                                systemImage: "photo.on.rectangle.angled"
-                            )
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(16)
-                            .background(
-                                vyoraAccent.opacity(0.28),
-                                in: RoundedRectangle(cornerRadius: 16)
-                            )
+                        PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                            Label("从照片图库选择图片", systemImage: "photo.on.rectangle.angled")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(16)
+                                .background(vyoraAccent.opacity(0.28), in: RoundedRectangle(cornerRadius: 16))
                         }
                         .onChange(of: selectedPhoto) { item in
                             guard let item else { return }
-                            Task {
-                                await saveSelectedPhoto(item)
-                            }
+                            Task { await saveSelectedPhoto(item) }
                         }
 
                         if !backgroundPath.isEmpty {
@@ -1027,36 +860,26 @@ struct ContentView: View {
                         HStack {
                             Text("图片显示强度")
                             Spacer()
-                            Text("\(Int(backgroundOpacity * 100))%")
-                                .foregroundStyle(.secondary)
+                            Text("\(Int(backgroundOpacity * 100))%").foregroundStyle(.secondary)
                         }
-
-                        Slider(value: $backgroundOpacity, in: 0.05...0.85)
-                            .tint(.purple)
+                        Slider(value: $backgroundOpacity, in: 0.05...0.85).tint(.purple)
 
                         HStack {
                             Text("背景模糊")
                             Spacer()
-                            Text("\(Int(backgroundBlur))")
-                                .foregroundStyle(.secondary)
+                            Text("\(Int(backgroundBlur))").foregroundStyle(.secondary)
                         }
-
-                        Slider(value: $backgroundBlur, in: 0...24)
-                            .tint(.purple)
+                        Slider(value: $backgroundBlur, in: 0...24).tint(.purple)
                     }
 
                     settingsSection("Liquid Glass", icon: "drop.halffull") {
                         HStack {
                             Text("玻璃质感强度")
                             Spacer()
-                            Text("\(Int(glassStrength * 100))%")
-                                .foregroundStyle(.secondary)
+                            Text("\(Int(glassStrength * 100))%").foregroundStyle(.secondary)
                         }
-
-                        Slider(value: $glassStrength, in: 0.25...1)
-                            .tint(.purple)
-
-                        Text("使用系统材质、透明层和高光描边模拟液态玻璃；兼容 iOS 16 及以上版本。")
+                        Slider(value: $glassStrength, in: 0.25...1).tint(.purple)
+                        Text("使用系统材质、透明层和高光描边呈现液态玻璃效果。")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.55))
                     }
@@ -1068,8 +891,7 @@ struct ContentView: View {
                             HStack {
                                 Text("关于 VYORA")
                                 Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
                             }
                             .foregroundStyle(.white)
                         }
@@ -1105,15 +927,10 @@ struct ContentView: View {
             Label(title, systemImage: icon)
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
-
-            content()
-                .foregroundStyle(.white)
+            content().foregroundStyle(.white)
         }
         .padding(18)
-        .background(
-            .ultraThinMaterial,
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(.white.opacity(0.12), lineWidth: 1)
@@ -1126,25 +943,14 @@ struct ContentView: View {
         } label: {
             VStack(spacing: 7) {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(
-                        LinearGradient(
-                            colors: colors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(height: 58)
                     .overlay {
                         if themeName == name {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.white)
-                                .font(.title3)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.white).font(.title3)
                         }
                     }
-
-                Text(name)
-                    .font(.caption)
-                    .foregroundStyle(.white)
+                Text(name).font(.caption).foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity)
         }
@@ -1173,76 +979,194 @@ struct ContentView: View {
             )
 
             let destination = support.appendingPathComponent("VYORA-Background.jpg")
-
             try jpeg.write(to: destination, options: .atomic)
-
             backgroundPath = destination.path
             backgroundImage = UIImage(data: jpeg)
-
         } catch {
             statusMessage = "背景图片保存失败：\(error.localizedDescription)"
             showingMessage = true
         }
     }
 
+    // MARK: - 关于与 GitHub 更新
+
     private var aboutView: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                Image(systemName: "waveform.circle.fill")
-                    .font(.system(size: 76))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.cyan, .purple, .pink],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    Image(systemName: "waveform.circle.fill")
+                        .font(.system(size: 76))
+                        .foregroundStyle(
+                            LinearGradient(colors: [.cyan, .purple, .pink],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
                         )
-                    )
 
-                Text("VYORA")
-                    .font(.system(size: 29, weight: .black, design: .rounded))
-                    .tracking(3)
+                    Text("VYORA")
+                        .font(.system(size: 29, weight: .black, design: .rounded))
+                        .tracking(3)
 
-                Text("MUSIC PLAYER")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(3)
-                    .foregroundStyle(.secondary)
+                    Text("MUSIC PLAYER")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(3)
+                        .foregroundStyle(.secondary)
 
-                Text("版本 1.0")
-                    .foregroundStyle(.secondary)
+                    Text("版本 \(currentVersion)").foregroundStyle(.secondary)
 
-                Divider()
-                    .padding(.vertical, 8)
+                    Divider().padding(.vertical, 8)
 
-                Text("开发者")
-                    .foregroundStyle(.secondary)
+                    Text("开发者").foregroundStyle(.secondary)
+                    Text("PiYao112").font(.title3.bold())
+                    Text("YOUR MUSIC. YOUR WORLD.")
+                        .font(.caption)
+                        .tracking(1.4)
+                        .foregroundStyle(.secondary)
 
-                Text("PiYao112")
-                    .font(.title3.bold())
+                    Button {
+                        UIApplication.shared.open(repositoryURL)
+                    } label: {
+                        Label("GitHub 项目主页", systemImage: "link")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(14)
+                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
 
-                Text("YOUR MUSIC. YOUR WORLD.")
-                    .font(.caption)
-                    .tracking(1.4)
-                    .foregroundStyle(.secondary)
+                    VStack(spacing: 10) {
+                        HStack {
+                            Image(systemName: "arrow.down.circle")
+                            Text("检查最新版本")
+                                .font(.system(size: 15, weight: .semibold))
+                            Spacer()
+                            if isCheckingForUpdates {
+                                ProgressView().tint(.white)
+                            }
+                        }
 
-                Spacer()
+                        Text(updateMessage)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Button {
+                            Task { await checkForUpdates() }
+                        } label: {
+                            Text(isCheckingForUpdates ? "正在检查…" : "立即检查更新")
+                                .font(.system(size: 14, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(13)
+                                .background(vyoraAccent.opacity(0.38), in: RoundedRectangle(cornerRadius: 13))
+                        }
+                        .disabled(isCheckingForUpdates)
+
+                        if let url = latestReleaseURL {
+                            Button {
+                                UIApplication.shared.open(url)
+                            } label: {
+                                Label("打开最新版本下载页面（\(latestReleaseVersion ?? "")）",
+                                      systemImage: "arrow.up.right.square")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(12)
+                                    .background(.green.opacity(0.18), in: RoundedRectangle(cornerRadius: 13))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20)
+                            .stroke(.white.opacity(0.13), lineWidth: 1)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 22)
+                .padding(.top, 30)
+                .padding(.bottom, 30)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.top, 42)
-            .frame(maxWidth: .infinity)
             .background(Color.black.ignoresSafeArea())
             .navigationTitle("关于 VYORA")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("关闭") {
-                        showingAbout = false
-                    }
+                    Button("关闭") { showingAbout = false }
                 }
             }
         }
     }
+
+    @MainActor
+    private func checkForUpdates() async {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        latestReleaseURL = nil
+        latestReleaseVersion = nil
+        updateMessage = "正在连接 GitHub…"
+
+        defer { isCheckingForUpdates = false }
+
+        guard let apiURL = URL(string: "https://api.github.com/repos/PiYao112/VYORA/releases/latest") else {
+            updateMessage = "更新地址无效。"
+            return
+        }
+
+        do {
+            var request = URLRequest(url: apiURL)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("VYORA-iOS", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let http = response as? HTTPURLResponse else {
+                updateMessage = "GitHub 返回了无法识别的响应。"
+                return
+            }
+
+            if http.statusCode == 404 {
+                updateMessage = "仓库目前还没有发布正式 Release。"
+                return
+            }
+
+            guard (200...299).contains(http.statusCode) else {
+                updateMessage = "GitHub 请求失败（HTTP \(http.statusCode)），请稍后重试。"
+                return
+            }
+
+            let release = try JSONDecoder().decode(VYORAGitHubRelease.self, from: data)
+            guard let releaseURL = URL(string: release.html_url) else {
+                updateMessage = "已取得版本信息，但下载页面地址无效。"
+                return
+            }
+
+            let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            latestReleaseVersion = remoteVersion
+            latestReleaseURL = releaseURL
+
+            if isVersion(remoteVersion, newerThan: currentVersion) {
+                updateMessage = "发现新版本 \(remoteVersion)，当前版本为 \(currentVersion)。"
+            } else {
+                updateMessage = "当前版本 \(currentVersion) 已是最新 Release（\(remoteVersion)）。"
+            }
+        } catch {
+            updateMessage = "检查失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func isVersion(_ lhs: String, newerThan rhs: String) -> Bool {
+        let left = lhs.split(separator: ".").map { Int($0) ?? 0 }
+        let right = rhs.split(separator: ".").map { Int($0) ?? 0 }
+        for index in 0..<max(left.count, right.count) {
+            let a = index < left.count ? left[index] : 0
+            let b = index < right.count ? right[index] : 0
+            if a != b { return a > b }
+        }
+        return false
+    }
 }
 
-// MARK: - 24 Visualizers
+// MARK: - 24 种动态音频可视化
 
 struct VisualizerFullScreenView: View {
     @EnvironmentObject private var audio: AudioEngineManager
@@ -1259,10 +1183,7 @@ struct VisualizerFullScreenView: View {
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [
-                    Color(red: 0.08, green: 0.04, blue: 0.19),
-                    .black
-                ],
+                colors: [Color(red: 0.08, green: 0.04, blue: 0.19), .black],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -1275,17 +1196,12 @@ struct VisualizerFullScreenView: View {
                             .font(.system(size: 20, weight: .black))
                             .tracking(1.5)
                             .foregroundStyle(.white)
-
                         Text(style.rawValue)
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.55))
                     }
-
                     Spacer()
-
-                    Button {
-                        dismiss()
-                    } label: {
+                    Button { dismiss() } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 29))
                             .foregroundStyle(.white)
@@ -1316,37 +1232,21 @@ struct VisualizerFullScreenView: View {
                         }
                         .pickerStyle(.menu)
                         .tint(.white)
-                        .onChange(of: style) {
-                            savedStyle = $0.rawValue
-                        }
+                        .onChange(of: style) { savedStyle = $0.rawValue }
 
-                        ColorPicker(
-                            "效果颜色",
-                            selection: $visualColor,
-                            supportsOpacity: false
-                        )
-                        .foregroundStyle(.white)
+                        ColorPicker("效果颜色", selection: $visualColor, supportsOpacity: false)
+                            .foregroundStyle(.white)
 
                         HStack {
-                            Text("灵敏度")
-                                .foregroundStyle(.white)
-
-                            Slider(
-                                value: $sensitivity,
-                                in: 0.5...3.0
-                            )
-                            .tint(visualColor)
-
+                            Text("灵敏度").foregroundStyle(.white)
+                            Slider(value: $sensitivity, in: 0.5...3.0).tint(visualColor)
                             Text(String(format: "%.1f", sensitivity))
                                 .foregroundStyle(.white)
                                 .frame(width: 35)
                         }
                     }
                     .padding(16)
-                    .background(
-                        .ultraThinMaterial,
-                        in: RoundedRectangle(cornerRadius: 20)
-                    )
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
                     .overlay {
                         RoundedRectangle(cornerRadius: 20)
                             .stroke(.white.opacity(0.13), lineWidth: 1)
@@ -1355,49 +1255,27 @@ struct VisualizerFullScreenView: View {
                 }
 
                 HStack(spacing: 34) {
-                    Button {
-                        audio.playPrevious()
-                    } label: {
-                        Image(systemName: "backward.end.fill")
-                            .font(.title2)
-                            .foregroundStyle(.white)
+                    Button { audio.playPrevious() } label: {
+                        Image(systemName: "backward.end.fill").font(.title2).foregroundStyle(.white)
                     }
-
                     Button {
-                        if audio.isPlaying {
-                            audio.pause()
-                        } else {
-                            audio.play()
-                        }
+                        if audio.isPlaying { audio.pause() } else { audio.play() }
                     } label: {
                         Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 27))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 27)).foregroundStyle(.white)
                     }
-
-                    Button {
-                        showSettings.toggle()
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.title2)
-                            .foregroundStyle(.white)
+                    Button { showSettings.toggle() } label: {
+                        Image(systemName: "slider.horizontal.3").font(.title2).foregroundStyle(.white)
                     }
-
-                    Button {
-                        audio.playNext()
-                    } label: {
-                        Image(systemName: "forward.end.fill")
-                            .font(.title2)
-                            .foregroundStyle(.white)
+                    Button { audio.playNext() } label: {
+                        Image(systemName: "forward.end.fill").font(.title2).foregroundStyle(.white)
                     }
                 }
                 .padding(.bottom, 15)
             }
             .padding(.top, 20)
         }
-        .onAppear {
-            style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum
-        }
+        .onAppear { style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum }
         .preferredColorScheme(.dark)
     }
 }
@@ -1409,484 +1287,240 @@ private struct VisualizerCanvas: View {
     let color: Color
 
     var body: some View {
-        Canvas { context, size in
-            let values = levels.isEmpty
-                ? Array(repeating: CGFloat(0.03), count: 32)
-                : levels
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: false)) { timeline in
+            let phase = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                let values = levels.isEmpty ? Array(repeating: CGFloat(0.03), count: 32) : levels
+                let count = max(values.count, 1)
+                let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+                let scale = CGFloat(sensitivity)
 
-            let count = values.count
-            let midY = size.height / 2
-            let scale = CGFloat(sensitivity)
-
-            func value(_ index: Int) -> CGFloat {
-                min(1.0, max(0.025, values[index % count] * scale))
-            }
-
-            func drawBars(mirrored: Bool, rainbow: Bool, threeD: Bool) {
-                let gap: CGFloat = 3
-                let barWidth = max(
-                    2,
-                    (size.width - CGFloat(count - 1) * gap) / CGFloat(count)
-                )
-
-                for i in 0..<count {
-                    let h = max(
-                        4,
-                        value(i) * size.height * (mirrored ? 0.42 : 0.82)
-                    )
-
-                    let x = CGFloat(i) * (barWidth + gap)
-
-                    let rect = CGRect(
-                        x: x,
-                        y: mirrored ? midY - h : size.height - h,
-                        width: barWidth,
-                        height: h
-                    )
-
-                    let shade = rainbow
-                        ? Color(
-                            hue: Double(i) / Double(count),
-                            saturation: 0.85,
-                            brightness: 1
-                        )
-                        : color
-
-                    context.fill(
-                        Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                        with: .color(shade)
-                    )
-
-                    if mirrored {
-                        let lower = CGRect(
-                            x: x,
-                            y: midY,
-                            width: barWidth,
-                            height: h
-                        )
-
-                        context.fill(
-                            Path(roundedRect: lower, cornerRadius: barWidth / 2),
-                            with: .color(shade.opacity(0.48))
-                        )
-                    }
-
-                    if threeD {
-                        var side = Path()
-                        side.move(to: CGPoint(x: x + barWidth, y: rect.minY))
-                        side.addLine(to: CGPoint(x: x + barWidth + 5, y: rect.minY - 5))
-                        side.addLine(to: CGPoint(x: x + barWidth + 5, y: rect.maxY - 5))
-                        side.addLine(to: CGPoint(x: x + barWidth, y: rect.maxY))
-                        side.closeSubpath()
-
-                        context.fill(side, with: .color(shade.opacity(0.35)))
-                    }
-                }
-            }
-
-            func drawRing(ringCount: Int, radialBars: Bool) {
-                let base = min(size.width, size.height) * 0.18
-
-                for ring in 0..<ringCount {
-                    let radius = base + CGFloat(ring) * 11
-
-                    var path = Path()
-                    path.addEllipse(
-                        in: CGRect(
-                            x: size.width / 2 - radius,
-                            y: size.height / 2 - radius,
-                            width: radius * 2,
-                            height: radius * 2
-                        )
-                    )
-
-                    context.stroke(
-                        path,
-                        with: .color(color.opacity(0.18 + Double(ring) * 0.08)),
-                        lineWidth: 1.5
-                    )
+                func v(_ index: Int) -> CGFloat {
+                    min(1, max(0.025, values[index % count] * scale))
                 }
 
-                for i in 0..<count {
-                    let angle = Double(i) / Double(count) * 2 * Double.pi
-                    let inner = base
-                    let outer = inner + value(i) * (radialBars ? 100 : 65)
-
-                    var path = Path()
-
-                    path.move(
-                        to: CGPoint(
-                            x: size.width / 2 + cos(angle) * inner,
-                            y: size.height / 2 + sin(angle) * inner
-                        )
-                    )
-
-                    path.addLine(
-                        to: CGPoint(
-                            x: size.width / 2 + cos(angle) * outer,
-                            y: size.height / 2 + sin(angle) * outer
-                        )
-                    )
-
-                    context.stroke(
-                        path,
-                        with: .color(color),
-                        style: StrokeStyle(
-                            lineWidth: radialBars ? 3 : 2,
-                            lineCap: .round
-                        )
-                    )
-                }
-            }
-
-            func drawWave(
-                amplitude: CGFloat,
-                phase: CGFloat,
-                width: CGFloat,
-                mirrored: Bool = false
-            ) {
-                var path = Path()
-
-                for i in 0..<count {
-                    let x = CGFloat(i) / CGFloat(max(1, count - 1)) * size.width
-
-                    let y = midY
-                        + sin(CGFloat(i) * 0.32 + phase)
-                        * value(i)
-                        * amplitude
-                        * (mirrored ? 0.65 : 1)
-
-                    if i == 0 {
-                        path.move(to: CGPoint(x: x, y: y))
-                    } else {
-                        path.addLine(to: CGPoint(x: x, y: y))
-                    }
+                func stroke(_ path: Path, _ shade: Color, _ width: CGFloat = 2) {
+                    context.stroke(path, with: .color(shade), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
                 }
 
-                context.stroke(
-                    path,
-                    with: .color(color),
-                    style: StrokeStyle(
-                        lineWidth: width,
-                        lineCap: .round,
-                        lineJoin: .round
-                    )
-                )
-            }
-
-            switch style {
-            case .spectrum, .neonSpectrum:
-                drawBars(mirrored: false, rainbow: false, threeD: false)
-
-            case .circle, .energyRing:
-                drawRing(ringCount: style == .circle ? 1 : 4, radialBars: true)
-
-            case .waveform:
-                drawWave(
-                    amplitude: size.height * 0.44,
-                    phase: 0,
-                    width: 3
-                )
-                drawWave(
-                    amplitude: size.height * 0.32,
-                    phase: 1.4,
-                    width: 1.5,
-                    mirrored: true
-                )
-
-            case .particles, .particleBurst:
-                for i in 0..<count {
-                    let angle = Double(i) * 2 * Double.pi / Double(count)
-
-                    let distance = style == .particleBurst
-                        ? 20 + value(i) * 125
-                        : CGFloat((i * 47) % 100) / 100 * size.height
-
-                    let x = size.width / 2 + cos(angle) * distance
-                    let y = size.height / 2 + sin(angle) * distance
-                    let d = 3 + value(i) * (style == .particleBurst ? 15 : 20)
-
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
-                        with: .color(
-                            color.opacity(0.45 + Double(value(i)) * 0.5)
-                        )
-                    )
-                }
-
-            case .glowingWave, .liquid, .ribbons:
-                drawWave(
-                    amplitude: size.height * (style == .liquid ? 0.36 : 0.45),
-                    phase: style == .ribbons ? 1.7 : 0,
-                    width: style == .ribbons ? 7 : 4
-                )
-
-                drawWave(
-                    amplitude: size.height * 0.25,
-                    phase: 2.2,
-                    width: 2,
-                    mirrored: true
-                )
-
-            case .threeD:
-                drawBars(mirrored: false, rainbow: false, threeD: true)
-
-            case .mirror:
-                drawBars(mirrored: true, rainbow: false, threeD: false)
-
-            case .radial:
-                drawRing(ringCount: 2, radialBars: true)
-
-            case .tunnel:
-                for ring in 0..<9 {
-                    let radius = CGFloat(ring + 1)
-                        * min(size.width, size.height) * 0.055
-                        + CGFloat(value(ring * 3)) * 10
-
-                    var path = Path()
-
-                    path.addEllipse(
-                        in: CGRect(
-                            x: size.width / 2 - radius,
-                            y: size.height / 2 - radius,
-                            width: radius * 2,
-                            height: radius * 2
-                        )
-                    )
-
-                    context.stroke(
-                        path,
-                        with: .color(color.opacity(1 - Double(ring) * 0.09)),
-                        lineWidth: 2
-                    )
-                }
-
-            case .rainbow:
-                drawBars(mirrored: false, rainbow: true, threeD: false)
-
-            case .concentric:
-                drawRing(ringCount: 9, radialBars: false)
-
-            case .lissajous:
-                var path = Path()
-
-                for i in 0..<240 {
-                    let t = Double(i) / 240 * 2 * Double.pi
-                    let index = i % count
-
-                    let x = size.width / 2
-                        + sin(t * 3) * size.width * 0.34
-                        * (0.65 + Double(value(index)) * 0.35)
-
-                    let y = size.height / 2
-                        + sin(t * 4 + 0.7) * size.height * 0.36
-                        * (0.65 + Double(value(index)) * 0.35)
-
-                    if i == 0 {
-                        path.move(to: CGPoint(x: x, y: y))
-                    } else {
-                        path.addLine(to: CGPoint(x: x, y: y))
-                    }
-                }
-
-                context.stroke(
-                    path,
-                    with: .color(color),
-                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                )
-
-            case .hud:
-                let rect = CGRect(
-                    x: 12,
-                    y: 12,
-                    width: size.width - 24,
-                    height: size.height - 24
-                )
-
-                context.stroke(
-                    Path(roundedRect: rect, cornerRadius: 15),
-                    with: .color(color.opacity(0.55)),
-                    lineWidth: 1
-                )
-
-                drawBars(mirrored: true, rainbow: false, threeD: false)
-
-                for i in 0..<4 {
-                    let x = CGFloat(i) * size.width / 4
-
-                    var path = Path()
-                    path.move(to: CGPoint(x: x, y: 18))
-                    path.addLine(to: CGPoint(x: x, y: 29))
-
-                    context.stroke(path, with: .color(color), lineWidth: 2)
-                }
-
-            case .flame:
-                for i in 0..<count {
-                    let x = CGFloat(i) / CGFloat(count) * size.width
-                    let h = value(i) * size.height * 0.8
-
-                    var path = Path()
-                    path.move(to: CGPoint(x: x, y: size.height))
-
-                    path.addQuadCurve(
-                        to: CGPoint(x: x + 3, y: size.height - h),
-                        control: CGPoint(x: x - 12, y: size.height - h * 0.55)
-                    )
-
-                    path.addQuadCurve(
-                        to: CGPoint(x: x + 8, y: size.height),
-                        control: CGPoint(x: x + 18, y: size.height - h * 0.4)
-                    )
-
-                    path.closeSubpath()
-
-                    context.fill(
-                        path,
-                        with: .color(
-                            Color.orange.opacity(0.35 + Double(value(i)) * 0.65)
-                        )
-                    )
-                }
-
-            case .bubbles:
-                for i in 0..<count {
-                    let d = 8 + value(i) * 42
-
-                    let x = CGFloat((i * 71) % 100) / 100 * (size.width - d)
-                    let y = CGFloat((i * 37) % 100) / 100 * (size.height - d)
-
-                    let rect = CGRect(x: x, y: y, width: d, height: d)
-
-                    context.stroke(
-                        Path(ellipseIn: rect),
-                        with: .color(
-                            color.opacity(0.35 + Double(value(i)) * 0.6)
-                        ),
-                        lineWidth: 2
-                    )
-                }
-
-            case .matrix:
-                for i in 0..<count {
-                    let x = CGFloat(i) * size.width / CGFloat(count)
-
-                    for row in 0..<8 {
-                        let h: CGFloat = 5
-                        let y = size.height - CGFloat(row + 1) * 12
-
-                        if CGFloat(row) / 8 < value(i) {
-                            context.fill(
-                                Path(
-                                    roundedRect: CGRect(
-                                        x: x,
-                                        y: y,
-                                        width: 5,
-                                        height: h
-                                    ),
-                                    cornerRadius: 2
-                                ),
-                                with: .color(
-                                    color.opacity(1 - Double(row) * 0.09)
-                                )
-                            )
+                func bars(mirror: Bool = false, rainbow: Bool = false, depth: Bool = false) {
+                    let gap: CGFloat = 3
+                    let bw = max(2, (size.width - CGFloat(count - 1) * gap) / CGFloat(count))
+                    for i in 0..<count {
+                        let h = max(4, v(i) * size.height * (mirror ? 0.40 : 0.82))
+                        let x = CGFloat(i) * (bw + gap)
+                        let rect = CGRect(x: x, y: mirror ? mid.y - h : size.height - h, width: bw, height: h)
+                        let shade = rainbow
+                            ? Color(hue: Double(i) / Double(count), saturation: 0.88, brightness: 1)
+                            : color
+                        context.fill(Path(roundedRect: rect, cornerRadius: bw / 2), with: .color(shade))
+                        if mirror {
+                            let lower = CGRect(x: x, y: mid.y, width: bw, height: h)
+                            context.fill(Path(roundedRect: lower, cornerRadius: bw / 2), with: .color(shade.opacity(0.42)))
+                        }
+                        if depth {
+                            var side = Path()
+                            side.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+                            side.addLine(to: CGPoint(x: rect.maxX + 5, y: rect.minY - 5))
+                            side.addLine(to: CGPoint(x: rect.maxX + 5, y: rect.maxY - 5))
+                            side.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+                            side.closeSubpath()
+                            context.fill(side, with: .color(shade.opacity(0.35)))
                         }
                     }
                 }
 
-            case .geometry:
-                for i in 0..<count {
-                    let radius = 12 + value(i) * 48
-
-                    let center = CGPoint(
-                        x: CGFloat(i % 8) * size.width / 7,
-                        y: CGFloat(i / 8) * size.height / 3 + 25
-                    )
-
+                func wave(amplitude: CGFloat, offset: Double, width: CGFloat, glow: Bool = false) {
                     var path = Path()
+                    for i in 0..<count {
+                        let x = CGFloat(i) / CGFloat(max(count - 1, 1)) * size.width
+                        let y = mid.y
+                            + sin(Double(i) * 0.31 + phase * 2.0 + offset) * Double(v(i)) * Double(amplitude)
+                            + cos(Double(i) * 0.12 - phase * 0.8) * 5
+                        let point = CGPoint(x: x, y: y)
+                        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                    if glow {
+                        context.addFilter(.blur(radius: 8))
+                        stroke(path, color.opacity(0.35), width + 5)
+                        context.addFilter(.blur(radius: 0))
+                    }
+                    stroke(path, color, width)
+                }
 
-                    for side in 0..<6 {
-                        let angle = Double(side) * Double.pi / 3
+                func rings(_ ringCount: Int, radial: Bool) {
+                    let base = min(size.width, size.height) * 0.17
+                    for ring in 0..<ringCount {
+                        let pulse = CGFloat(sin(phase * 1.6 + Double(ring) * 0.55)) * 3
+                        let r = base + CGFloat(ring) * 11 + pulse
+                        let rect = CGRect(x: mid.x - r, y: mid.y - r, width: r * 2, height: r * 2)
+                        stroke(Path(ellipseIn: rect), color.opacity(0.20 + Double(ring) * 0.065), 1.4)
+                    }
+                    for i in 0..<count {
+                        let angle = Double(i) / Double(count) * 2 * .pi + phase * 0.12
+                        let inner = base
+                        let outer = inner + v(i) * (radial ? 105 : 65)
+                        var p = Path()
+                        p.move(to: CGPoint(x: mid.x + cos(angle) * inner, y: mid.y + sin(angle) * inner))
+                        p.addLine(to: CGPoint(x: mid.x + cos(angle) * outer, y: mid.y + sin(angle) * outer))
+                        stroke(p, color.opacity(0.9), radial ? 2.8 : 1.8)
+                    }
+                }
 
-                        let point = CGPoint(
-                            x: center.x + cos(angle) * radius,
-                            y: center.y + sin(angle) * radius
-                        )
-
-                        if side == 0 {
-                            path.move(to: point)
-                        } else {
-                            path.addLine(to: point)
+                switch style {
+                case .spectrum:
+                    bars()
+                case .circle:
+                    rings(2, radial: true)
+                case .waveform:
+                    wave(amplitude: size.height * 0.43, offset: 0, width: 3)
+                    wave(amplitude: size.height * 0.25, offset: 2, width: 1.5)
+                case .particles:
+                    for i in 0..<count {
+                        let a = Double(i) * 2 * .pi / Double(count) + phase * 0.25
+                        let r = CGFloat((i * 47) % 100) / 100 * size.height * 0.43 + v(i) * 22
+                        let d = 3 + v(i) * 12
+                        let p = CGPoint(x: mid.x + cos(a) * r, y: mid.y + sin(a) * r)
+                        context.fill(Path(ellipseIn: CGRect(x: p.x, y: p.y, width: d, height: d)), with: .color(color.opacity(0.45 + Double(v(i)) * 0.5)))
+                    }
+                case .neonSpectrum:
+                    bars()
+                    context.addFilter(.blur(radius: 7))
+                    bars()
+                case .energyRing:
+                    rings(5, radial: true)
+                case .glowingWave:
+                    wave(amplitude: size.height * 0.43, offset: 0, width: 3.5, glow: true)
+                    wave(amplitude: size.height * 0.28, offset: 1.8, width: 1.5)
+                case .particleBurst:
+                    for i in 0..<count {
+                        let a = Double(i) * 2 * .pi / Double(count) + phase * 0.3
+                        let r = 18 + v(i) * 125 + CGFloat(sin(phase * 2 + Double(i))) * 5
+                        let d = 3 + v(i) * 13
+                        let p = CGPoint(x: mid.x + cos(a) * r, y: mid.y + sin(a) * r)
+                        context.fill(Path(ellipseIn: CGRect(x: p.x, y: p.y, width: d, height: d)), with: .color(color.opacity(0.8)))
+                    }
+                case .threeD:
+                    bars(depth: true)
+                case .mirror:
+                    bars(mirror: true)
+                case .radial:
+                    rings(2, radial: true)
+                case .tunnel:
+                    for ring in 0..<10 {
+                        let z = (Double(ring) + phase.truncatingRemainder(dividingBy: 2)) / 10
+                        let r = CGFloat(18 + z * 180)
+                        let rect = CGRect(x: mid.x - r, y: mid.y - r, width: r * 2, height: r * 2)
+                        stroke(Path(ellipseIn: rect), color.opacity(1 - z * 0.75), 1.5 + CGFloat(1 - z))
+                    }
+                case .rainbow:
+                    bars(rainbow: true)
+                case .liquid:
+                    wave(amplitude: size.height * 0.38, offset: 0, width: 5, glow: true)
+                    wave(amplitude: size.height * 0.25, offset: 2.3, width: 2)
+                case .concentric:
+                    rings(10, radial: false)
+                case .lissajous:
+                    var p = Path()
+                    for i in 0..<260 {
+                        let t = Double(i) / 260 * 2 * .pi
+                        let x = mid.x + sin(t * 3 + phase * 0.25) * size.width * 0.34 * (0.7 + Double(v(i)) * 0.3)
+                        let y = mid.y + sin(t * 4 + 0.7 + phase * 0.2) * size.height * 0.35 * (0.7 + Double(v(i)) * 0.3)
+                        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                    }
+                    stroke(p, color, 2.5)
+                case .hud:
+                    let rect = CGRect(x: 12, y: 12, width: size.width - 24, height: size.height - 24)
+                    stroke(Path(roundedRect: rect, cornerRadius: 15), color.opacity(0.55), 1)
+                    bars(mirror: true)
+                    for i in 0..<5 {
+                        let x = CGFloat(i) * size.width / 4
+                        var p = Path()
+                        p.move(to: CGPoint(x: x, y: 18))
+                        p.addLine(to: CGPoint(x: x, y: 31 + CGFloat(sin(phase + Double(i))) * 4))
+                        stroke(p, color, 2)
+                    }
+                case .flame:
+                    for i in 0..<count {
+                        let x = CGFloat(i) / CGFloat(count) * size.width
+                        let h = v(i) * size.height * 0.78
+                        let flicker = CGFloat(sin(phase * 7 + Double(i) * 1.7)) * 8
+                        var p = Path()
+                        p.move(to: CGPoint(x: x, y: size.height))
+                        p.addQuadCurve(to: CGPoint(x: x + 3, y: size.height - h), control: CGPoint(x: x - 12, y: size.height - h * 0.55 + flicker))
+                        p.addQuadCurve(to: CGPoint(x: x + 8, y: size.height), control: CGPoint(x: x + 18, y: size.height - h * 0.4))
+                        p.closeSubpath()
+                        context.fill(p, with: .color(Color.orange.opacity(0.35 + Double(v(i)) * 0.65)))
+                    }
+                case .bubbles:
+                    for i in 0..<count {
+                        let d = 8 + v(i) * 35
+                        let x = CGFloat((i * 71) % 100) / 100 * (size.width - d)
+                        let travel = CGFloat((phase * (8 + Double(i % 5)) + Double(i * 37)).truncatingRemainder(dividingBy: Double(size.height + 60)))
+                        let y = size.height - travel
+                        let rect = CGRect(x: x, y: y, width: d, height: d)
+                        stroke(Path(ellipseIn: rect), color.opacity(0.35 + Double(v(i)) * 0.6), 1.7)
+                    }
+                case .matrix:
+                    for i in 0..<count {
+                        let x = CGFloat(i) * size.width / CGFloat(count)
+                        for row in 0..<9 where CGFloat(row) / 9 < v(i) {
+                            let y = size.height - CGFloat(row + 1) * 12
+                            let rect = CGRect(x: x, y: y, width: 5, height: 5)
+                            context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(color.opacity(1 - Double(row) * 0.085)))
                         }
                     }
-
-                    path.closeSubpath()
-
-                    context.stroke(
-                        path,
-                        with: .color(color.opacity(0.75)),
-                        lineWidth: 1.5
-                    )
+                case .geometry:
+                    for i in 0..<count {
+                        let r = 10 + v(i) * 38
+                        let center = CGPoint(x: CGFloat(i % 8) * size.width / 7, y: CGFloat(i / 8) * size.height / 3 + 25)
+                        var p = Path()
+                        for side in 0..<6 {
+                            let a = Double(side) * .pi / 3 + phase * 0.15
+                            let point = CGPoint(x: center.x + cos(a) * r, y: center.y + sin(a) * r)
+                            if side == 0 { p.move(to: point) } else { p.addLine(to: point) }
+                        }
+                        p.closeSubpath()
+                        stroke(p, color.opacity(0.75), 1.4)
+                    }
+                case .galaxy:
+                    for i in 0..<count * 2 {
+                        let a = Double(i) * 0.32 + phase * 0.22
+                        let r = CGFloat(i) * 1.25 + v(i % count) * 25
+                        let d = 2 + v(i % count) * 5
+                        let x = mid.x + cos(a) * r
+                        let y = mid.y + sin(a) * r
+                        context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(color.opacity(0.4 + Double(v(i % count)) * 0.6)))
+                    }
+                case .ribbons:
+                    for line in 0..<5 {
+                        wave(amplitude: size.height * (0.13 + CGFloat(line) * 0.055),
+                             offset: Double(line) * 0.8, width: 2.2)
+                    }
+                case .cyberGrid:
+                    for row in 0..<10 {
+                        let y = CGFloat(row) * size.height / 9
+                        var p = Path()
+                        p.move(to: CGPoint(x: 0, y: y))
+                        p.addLine(to: CGPoint(x: size.width, y: y))
+                        stroke(p, color.opacity(0.22), 1)
+                    }
+                    for col in 0..<16 {
+                        let x = CGFloat(col) * size.width / 15
+                        var p = Path()
+                        p.move(to: CGPoint(x: x, y: 0))
+                        p.addLine(to: CGPoint(x: x, y: size.height))
+                        stroke(p, color.opacity(0.18), 1)
+                    }
+                    wave(amplitude: size.height * 0.38, offset: 0, width: 3, glow: true)
                 }
-
-            case .galaxy:
-                for i in 0..<count {
-                    let angle = Double(i) * 0.55
-                    let radius = CGFloat(i) * 2.7 + value(i) * 35
-
-                    let x = size.width / 2 + cos(angle) * radius
-                    let y = size.height / 2 + sin(angle) * radius
-                    let d = 2 + value(i) * 7
-
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
-                        with: .color(
-                            color.opacity(0.35 + Double(value(i)) * 0.6)
-                        )
-                    )
-                }
-
-            case .cyberGrid:
-                for row in 0..<10 {
-                    var path = Path()
-                    let y = CGFloat(row) * size.height / 9
-
-                    path.move(to: CGPoint(x: 0, y: y))
-                    path.addLine(to: CGPoint(x: size.width, y: y))
-
-                    context.stroke(
-                        path,
-                        with: .color(color.opacity(0.22)),
-                        lineWidth: 1
-                    )
-                }
-
-                for col in 0..<16 {
-                    var path = Path()
-                    let x = CGFloat(col) * size.width / 15
-
-                    path.move(to: CGPoint(x: x, y: 0))
-                    path.addLine(to: CGPoint(x: x, y: size.height))
-
-                    context.stroke(
-                        path,
-                        with: .color(color.opacity(0.18)),
-                        lineWidth: 1
-                    )
-                }
-
-                drawWave(
-                    amplitude: size.height * 0.4,
-                    phase: 0,
-                    width: 3
-                )
             }
+            .drawingGroup()
         }
-        .animation(.easeOut(duration: 0.12), value: levels)
     }
 }
 
-// MARK: - Native document picker
+// MARK: - 原生文件导入器
 
 struct AudioDocumentPicker: UIViewControllerRepresentable {
     let onPick: ([URL]) -> Void
@@ -1897,44 +1531,28 @@ struct AudioDocumentPicker: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [.audio],
-            asCopy: true
-        )
-
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
-
         return picker
     }
 
-    func updateUIViewController(
-        _ uiViewController: UIDocumentPickerViewController,
-        context: Context
-    ) { }
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) { }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
         private let onPick: ([URL]) -> Void
         private let onCancel: () -> Void
 
-        init(
-            onPick: @escaping ([URL]) -> Void,
-            onCancel: @escaping () -> Void
-        ) {
+        init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void) {
             self.onPick = onPick
             self.onCancel = onCancel
         }
 
-        func documentPicker(
-            _ controller: UIDocumentPickerViewController,
-            didPickDocumentsAt urls: [URL]
-        ) {
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             onPick(urls)
         }
 
-        func documentPickerWasCancelled(
-            _ controller: UIDocumentPickerViewController
-        ) {
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
             onCancel()
         }
     }
