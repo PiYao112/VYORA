@@ -218,10 +218,17 @@ struct CodaPluginHostView: View {
                     Text("已注册音乐源")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    ForEach(Array(sources.indices), id: \.self) { index in
-                        Text("• \(String(describing: sources[index]))")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    ForEach(sources) { source in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.name)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.primary)
+                            if !source.description.isEmpty {
+                                Text(source.description)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -295,5 +302,97 @@ struct CodaPluginHostView: View {
         case .installed: return .secondary
         case .notInstalled: return .secondary
         }
+    }
+}
+
+
+// MARK: - 插件运行详情页
+// 当前运行时已支持插件加载与音乐源注册；插件内嵌交互界面/API桥接尚未完成。
+@MainActor
+struct CodaPluginContainerView: View {
+    let pluginID: String
+    @ObservedObject var manager: CodaPluginManager
+
+    var body: some View {
+        Group {
+            if let plugin = manager.plugin(id: pluginID) {
+                List {
+                    Section("插件信息") {
+                        LabeledContent("名称", value: plugin.name)
+                        LabeledContent("版本", value: plugin.version)
+                        LabeledContent("插件 ID", value: plugin.id)
+                        LabeledContent("状态", value: plugin.status.rawValue)
+                    }
+
+                    Section("已注册音乐源") {
+                        let sources = manager.registeredSources(for: pluginID)
+                        if sources.isEmpty {
+                            Text("插件尚未注册音乐源")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(sources) { source in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(source.name)
+                                        .font(.headline)
+                                    if !source.description.isEmpty {
+                                        Text(source.description)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(source.id)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                    }
+
+                    if let error = plugin.errorMessage, !error.isEmpty {
+                        Section("错误信息") {
+                            Text(error)
+                                .foregroundStyle(.red)
+                        }
+                    }
+
+                    Section {
+                        if manager.isPluginRunning(id: pluginID) {
+                            Button(role: .destructive) {
+                                manager.unloadPlugin(id: pluginID)
+                            } label: {
+                                Label("停止插件", systemImage: "stop.circle")
+                            }
+                        } else {
+                            Button {
+                                do {
+                                    try manager.loadPlugin(id: pluginID)
+                                } catch {
+                                    // 错误已写入插件状态，由上方错误区显示。
+                                }
+                            } label: {
+                                Label("运行插件", systemImage: "play.circle.fill")
+                            }
+                        }
+                    }
+
+                    Section {
+                        Label("插件运行详情页已连接管理器。", systemImage: "checkmark.circle")
+                        Text("目前可查看插件状态和已注册音乐源。插件自身的搜索、登录及播放界面，需要后续完成 JavaScript 插件 API 与播放器的连接后才能显示。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } header: {
+                        Text("运行能力说明")
+                    }
+                }
+            } else {
+                ContentUnavailableView(
+                    "找不到插件",
+                    systemImage: "puzzlepiece.extension",
+                    description: Text("请返回音乐源管理页面刷新插件列表。")
+                )
+            }
+        }
+        .navigationTitle("插件详情")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
