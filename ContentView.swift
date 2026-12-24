@@ -1,4 +1,3 @@
-import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import PhotosUI
@@ -182,16 +181,19 @@ struct ContentView: View {
     }
 
     private var floatingTabBar: some View {
-        HStack(spacing: 3) {
-            tabBarItem(.player, title: "播放", icon: "play.circle.fill")
-            tabBarItem(.library, title: "曲库", icon: "music.note.list")
-            tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
-            tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
-            tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
-            tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                tabBarItem(.player, title: "播放", icon: "play.circle.fill")
+                tabBarItem(.library, title: "曲库", icon: "music.note.list")
+                tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
+                tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
+                tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
+                tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 8)
+        .scrollIndicators(.hidden)
         .background {
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
@@ -202,6 +204,7 @@ struct ContentView: View {
                 .overlay { Capsule(style: .continuous).stroke(.white.opacity(0.23), lineWidth: 1) }
                 .shadow(color: .black.opacity(0.32), radius: 20, y: 8)
         }
+        .clipShape(Capsule(style: .continuous))
     }
 
     private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
@@ -217,7 +220,7 @@ struct ContentView: View {
                     .font(.system(size: 9, weight: .bold))
             }
             .foregroundStyle(isSelected ? .white : .white.opacity(0.55))
-            .frame(maxWidth: .infinity)
+            .frame(width: 64)
             .frame(height: 43)
             .background {
                 if isSelected {
