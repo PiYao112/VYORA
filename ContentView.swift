@@ -59,6 +59,7 @@ struct ContentView: View {
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
     @State private var selectedTab: VYORATab = .player
+    @Namespace private var tabGlassAnimation
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
@@ -179,105 +180,185 @@ struct ContentView: View {
     }
 
     // 六项固定底栏：iOS 16 兼容的多层液态玻璃，不依赖 iOS 26 glassEffect。
+    // 六项可拖动液态玻璃导航栏，兼容 iOS 16。
     private var floatingTabBar: some View {
-        HStack(spacing: 0) {
-            tabBarItem(.player, title: "播放", icon: "play.circle.fill")
-            tabBarItem(.library, title: "曲库", icon: "music.note.list")
-            tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
-            tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
-            tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
-            tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
-        }
-        .padding(.horizontal, 7)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 27, style: .continuous)
-                    .fill(.ultraThinMaterial)
+        GeometryReader { proxy in
+            HStack(spacing: 2) {
+                tabBarItem(.player, title: "播放", icon: "play.circle.fill")
+                tabBarItem(.library, title: "曲库", icon: "music.note.list")
+                tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
+                tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
+                tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
+                tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 29, style: .continuous)
+                        .fill(.ultraThinMaterial)
 
-                RoundedRectangle(cornerRadius: 27, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(0.22), location: 0),
-                                .init(color: vyoraAccent.opacity(0.13), location: 0.28),
-                                .init(color: Color.blue.opacity(0.08), location: 0.68),
-                                .init(color: Color.black.opacity(0.12), location: 1)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-
-                // 顶部折射高光与底部内阴影，形成玻璃厚度感。
-                RoundedRectangle(cornerRadius: 27, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                .white.opacity(0.72),
-                                .white.opacity(0.20),
-                                vyoraAccent.opacity(0.22),
-                                .black.opacity(0.16)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-
-                VStack {
-                    Capsule()
+                    RoundedRectangle(cornerRadius: 29, style: .continuous)
                         .fill(
                             LinearGradient(
-                                colors: [.white.opacity(0.62), .white.opacity(0.08), .clear],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                                stops: [
+                                    .init(color: .white.opacity(0.22), location: 0),
+                                    .init(color: vyoraAccent.opacity(0.13), location: 0.36),
+                                    .init(color: Color.cyan.opacity(0.06), location: 0.70),
+                                    .init(color: .black.opacity(0.16), location: 1)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
                         )
-                        .frame(height: 1.2)
-                        .padding(.horizontal, 22)
-                    Spacer(minLength: 0)
+
+                    VStack {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.72), .white.opacity(0.20), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(height: 1.3)
+                            .padding(.horizontal, 25)
+                        Spacer(minLength: 0)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 29, style: .continuous))
+
+                    RoundedRectangle(cornerRadius: 29, style: .continuous)
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    .white.opacity(0.78),
+                                    .white.opacity(0.22),
+                                    vyoraAccent.opacity(0.28),
+                                    .white.opacity(0.12)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
             }
+            .overlay {
+                RoundedRectangle(cornerRadius: 29, style: .continuous)
+                    .stroke(.white.opacity(0.10), lineWidth: 0.6)
+                    .padding(2)
+                    .allowsHitTesting(false)
+            }
+            // 同时支持点击和手指横向拖动；拖动经过哪个分区就切换到哪个页面。
+            .contentShape(RoundedRectangle(cornerRadius: 29, style: .continuous))
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                    .onChanged { value in
+                        let usableWidth = max(proxy.size.width - 14, 1)
+                        let localX = min(max(value.location.x - 7, 0), usableWidth - 0.01)
+                        let index = min(max(Int(localX / (usableWidth / 6)), 0), 5)
+                        let tabs: [VYORATab] = [
+                            .player, .library, .visualizer, .equalizer, .plugins, .settings
+                        ]
+                        let target = tabs[index]
+                        if selectedTab != target {
+                            withAnimation(.interactiveSpring(response: 0.30, dampingFraction: 0.78)) {
+                                selectedTab = target
+                            }
+                        }
+                    }
+            )
+            .shadow(color: .black.opacity(0.30), radius: 23, y: 10)
+            .shadow(color: vyoraAccent.opacity(0.16), radius: 17, y: 1)
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 27, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 0.6)
-                .padding(2)
-                .allowsHitTesting(false)
-        }
-        .shadow(color: .black.opacity(0.30), radius: 22, y: 10)
-        .shadow(color: vyoraAccent.opacity(0.13), radius: 18, y: 0)
-        .padding(.horizontal, 13)
+        .frame(height: 67)
+        .padding(.horizontal, 12)
         .padding(.top, 5)
         .padding(.bottom, 4)
     }
 
     private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
         let isSelected = selectedTab == tab
+
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            guard selectedTab != tab else { return }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
                 selectedTab = tab
             }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 20, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 19, weight: isSelected ? .semibold : .regular))
                     .symbolRenderingMode(.hierarchical)
                     .frame(height: 22)
+
                 Text(title)
-                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.72)
             }
-            .foregroundStyle(isSelected ? vyoraAccent : Color.secondary)
+            .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.72))
             .frame(maxWidth: .infinity)
-            .frame(height: 43)
+            .frame(height: 49)
+            .background {
+                if isSelected {
+                    ZStack {
+                        Capsule().fill(.ultraThinMaterial)
+
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        .white.opacity(0.34),
+                                        vyoraAccent.opacity(0.24),
+                                        Color.cyan.opacity(0.10)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+
+                        Capsule()
+                            .stroke(
+                                LinearGradient(
+                                    colors: [
+                                        .white.opacity(0.90),
+                                        .white.opacity(0.28),
+                                        vyoraAccent.opacity(0.34),
+                                        .white.opacity(0.18)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1
+                            )
+
+                        VStack {
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [.white.opacity(0.82), .white.opacity(0.16), .clear],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(height: 1.4)
+                                .padding(.horizontal, 11)
+                            Spacer(minLength: 0)
+                        }
+                        .clipShape(Capsule())
+                    }
+                    .matchedGeometryEffect(id: "VYORA_LIQUID_GLASS_SELECTION", in: tabGlassAnimation)
+                    .shadow(color: vyoraAccent.opacity(0.30), radius: 10, y: 2)
+                    .shadow(color: .black.opacity(0.16), radius: 4, y: 2)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var playerPage: some View {
