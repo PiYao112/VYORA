@@ -178,57 +178,79 @@ struct ContentView: View {
         }
     }
 
-    // 六项固定底栏：兼容 iOS 16 的液态玻璃材质，不依赖 iOS 26 glassEffect API。
+    // 六项固定底栏：iOS 16 兼容的多层液态玻璃，不依赖 iOS 26 glassEffect。
     private var floatingTabBar: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                tabBarItem(.player, title: "播放", icon: "play.circle.fill")
-                tabBarItem(.library, title: "曲库", icon: "music.note.list")
-                tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
-                tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
-                tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
-                tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
-            }
-            .padding(.horizontal, 7)
-            .padding(.top, 9)
-            .padding(.bottom, 7)
+        HStack(spacing: 0) {
+            tabBarItem(.player, title: "播放", icon: "play.circle.fill")
+            tabBarItem(.library, title: "曲库", icon: "music.note.list")
+            tabBarItem(.visualizer, title: "视觉", icon: "waveform.path")
+            tabBarItem(.equalizer, title: "音效", icon: "slider.horizontal.3")
+            tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
+            tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
         }
+        .padding(.horizontal, 7)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
         .background {
-            RoundedRectangle(cornerRadius: 25, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 25, style: .continuous)
+            ZStack {
+                RoundedRectangle(cornerRadius: 27, style: .continuous)
+                    .fill(.ultraThinMaterial)
+
+                RoundedRectangle(cornerRadius: 27, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.22), location: 0),
+                                .init(color: vyoraAccent.opacity(0.13), location: 0.28),
+                                .init(color: Color.blue.opacity(0.08), location: 0.68),
+                                .init(color: Color.black.opacity(0.12), location: 1)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                // 顶部折射高光与底部内阴影，形成玻璃厚度感。
+                RoundedRectangle(cornerRadius: 27, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(0.72),
+                                .white.opacity(0.20),
+                                vyoraAccent.opacity(0.22),
+                                .black.opacity(0.16)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+
+                VStack {
+                    Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [
-                                    vyoraAccent.opacity(0.17),
-                                    Color.blue.opacity(0.07),
-                                    Color.white.opacity(0.025)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                colors: [.white.opacity(0.62), .white.opacity(0.08), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
                             )
                         )
+                        .frame(height: 1.2)
+                        .padding(.horizontal, 22)
+                    Spacer(minLength: 0)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
+            }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 25, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.52),
-                            Color.white.opacity(0.14),
-                            vyoraAccent.opacity(0.28)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
+            RoundedRectangle(cornerRadius: 27, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.6)
+                .padding(2)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.22), radius: 16, y: 7)
-        .padding(.horizontal, 10)
+        .shadow(color: .black.opacity(0.30), radius: 22, y: 10)
+        .shadow(color: vyoraAccent.opacity(0.13), radius: 18, y: 0)
+        .padding(.horizontal, 13)
         .padding(.top, 5)
         .padding(.bottom, 4)
     }
@@ -417,36 +439,91 @@ struct ContentView: View {
         .ignoresSafeArea()
     }
 
+    // 通用液态玻璃卡片：多层材质、彩色折射、边缘高光与内侧亮边。
+    // 全部使用 iOS 16 可用的 SwiftUI API。
     private func glassCard<Content: View>(
         radius: CGFloat = 25,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        content()
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+
+        return content()
             .padding(16)
             .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(.white.opacity(0.025 + glassStrength * 0.035))
-                    }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+
+                    shape.fill(
                         LinearGradient(
-                            colors: [
-                                .white.opacity(0.34 * glassStrength),
-                                .white.opacity(0.07),
-                                .white.opacity(0.17 * glassStrength)
+                            stops: [
+                                .init(color: Color.white.opacity(0.16 * glassStrength), location: 0),
+                                .init(color: vyoraAccent.opacity(0.075 * glassStrength), location: 0.32),
+                                .init(color: Color.blue.opacity(0.045 * glassStrength), location: 0.70),
+                                .init(color: Color.black.opacity(0.10), location: 1)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
+                        )
                     )
+
+                    // 柔和的局部光斑，模拟环境光在玻璃表面的折射。
+                    GeometryReader { proxy in
+                        Ellipse()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        Color.white.opacity(0.15 * glassStrength),
+                                        vyoraAccent.opacity(0.055 * glassStrength),
+                                        .clear
+                                    ],
+                                    center: .center,
+                                    startRadius: 2,
+                                    endRadius: max(proxy.size.width, proxy.size.height) * 0.72
+                                )
+                            )
+                            .frame(width: proxy.size.width * 1.15, height: proxy.size.height * 0.9)
+                            .offset(x: -proxy.size.width * 0.12, y: -proxy.size.height * 0.34)
+                    }
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                }
             }
-            .shadow(color: .black.opacity(0.22), radius: 20, y: 9)
+            .overlay {
+                shape.stroke(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .white.opacity(0.68 * glassStrength), location: 0),
+                            .init(color: .white.opacity(0.17), location: 0.28),
+                            .init(color: vyoraAccent.opacity(0.24 * glassStrength), location: 0.72),
+                            .init(color: .white.opacity(0.10), location: 1)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .top) {
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(0.52 * glassStrength),
+                                .white.opacity(0.12),
+                                .clear
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 1.3)
+                    .padding(.horizontal, radius * 0.8)
+                    .padding(.top, 1)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.24), radius: 20, y: 9)
+            .shadow(color: vyoraAccent.opacity(0.075 * glassStrength), radius: 16, y: 1)
     }
 
     private func loadBackgroundImage() {
