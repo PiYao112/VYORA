@@ -35,7 +35,7 @@ enum VisualizerStyle: String, CaseIterable, Identifiable {
 private let vyoraAccent = Color(red: 0.69, green: 0.53, blue: 1.0)
 
 private enum VYORATab: Hashable {
-    case player, library, visualizer, equalizer, plugins, settings
+    case player, library, visualizer, equalizer, settings
 }
 
 private struct VYORAGitHubRelease: Decodable {
@@ -59,7 +59,6 @@ struct ContentView: View {
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
     @State private var selectedTab: VYORATab = .player
-    @Namespace private var tabGlassAnimation
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
@@ -104,12 +103,31 @@ struct ContentView: View {
         ZStack {
             backgroundView
 
-            selectedPage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    floatingTabBar
-                }
-                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selectedTab)
+            // 使用 SwiftUI 系统 TabView，而不是手绘导航栏。
+            // iOS 26 及更新版本会由系统自动呈现原生 Liquid Glass 标签栏。
+            TabView(selection: $selectedTab) {
+                playerPage
+                    .tabItem { Label("播放", systemImage: "play.circle.fill") }
+                    .tag(VYORATab.player)
+
+                MusicLibraryView()
+                    .environmentObject(audio)
+                    .tabItem { Label("曲库", systemImage: "music.note.list") }
+                    .tag(VYORATab.library)
+
+                visualizerTab
+                    .tabItem { Label("视觉", systemImage: "waveform.path") }
+                    .tag(VYORATab.visualizer)
+
+                equalizerTab
+                    .tabItem { Label("音效", systemImage: "slider.horizontal.3") }
+                    .tag(VYORATab.equalizer)
+
+                settingsView
+                    .tabItem { Label("设置", systemImage: "gearshape.fill") }
+                    .tag(VYORATab.settings)
+            }
+            .background(Color.clear)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -160,121 +178,6 @@ struct ContentView: View {
     }
 
     // MARK: - 播放主页
-
-    @ViewBuilder
-    private var selectedPage: some View {
-        switch selectedTab {
-        case .player:
-            playerPage
-        case .library:
-            MusicLibraryView().environmentObject(audio)
-        case .visualizer:
-            visualizerTab
-        case .equalizer:
-            equalizerTab
-        case .plugins:
-            CodaPluginHostView()
-        case .settings:
-            settingsView
-        }
-    }
-
-    // 六项悬浮 Liquid Glass 导航：背景玻璃与选中玻璃在同一容器中合成。
-    @ViewBuilder
-    private var floatingTabBar: some View {
-        GeometryReader { geo in
-            Group {
-                if #available(iOS 26.0, *) {
-                    GlassEffectContainer(spacing: 12) {
-                        ZStack {
-                            Capsule()
-                                .fill(.clear)
-                                .glassEffect(.clear, in: Capsule())
-
-                            tabButtons
-                        }
-                    }
-                } else {
-                    tabButtons
-                        .padding(7)
-                        .background(Capsule().fill(.ultraThinMaterial))
-                        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
-                }
-            }
-            .contentShape(Capsule())
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8)
-                    .onChanged { value in
-                        let width = max(geo.size.width - 14, 1)
-                        let index = min(max(Int((value.location.x - 7) / (width / 6)), 0), 5)
-                        let tabs: [VYORATab] = [
-                            .player, .library, .visualizer, .equalizer, .plugins, .settings
-                        ]
-                        if selectedTab != tabs[index] {
-                            withAnimation(.interactiveSpring(response: 0.3, dampingFraction: 0.8)) {
-                                selectedTab = tabs[index]
-                            }
-                        }
-                    }
-            )
-            .shadow(color: .black.opacity(0.22), radius: 16, y: 7)
-        }
-        .frame(height: 66)
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
-    }
-
-    private var tabButtons: some View {
-        HStack(spacing: 2) {
-            tabBarItem(.player, "播放", "play.circle.fill")
-            tabBarItem(.library, "曲库", "music.note.list")
-            tabBarItem(.visualizer, "视觉", "waveform.path")
-            tabBarItem(.equalizer, "音效", "slider.horizontal.3")
-            tabBarItem(.plugins, "音源", "dot.radiowaves.left.and.right")
-            tabBarItem(.settings, "设置", "gearshape.fill")
-        }
-    }
-
-    private func tabBarItem(_ tab: VYORATab, _ title: String, _ icon: String) -> some View {
-        let selected = selectedTab == tab
-
-        return Button {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                selectedTab = tab
-            }
-        } label: {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: selected ? .semibold : .regular))
-                Text(title)
-                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            // 使用系统层级前景色，保留 Liquid Glass 的 Vibrancy；未选中项仅轻微降低亮度。
-            .foregroundStyle(Color.white)
-            .opacity(selected ? 1.0 : 0.88)
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background {
-                if selected {
-                    if #available(iOS 26.0, *) {
-                        Capsule()
-                            .fill(.clear)
-                            .glassEffect(.clear.interactive(), in: Capsule())
-                            .glassEffectID("selected-tab", in: tabGlassAnimation)
-                    } else {
-                        Capsule()
-                            .fill(Color.white.opacity(0.16))
-                            .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1))
-                    }
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-    }
 
     private var playerPage: some View {
         GeometryReader { proxy in
@@ -1085,6 +988,20 @@ struct ContentView: View {
                         Text("使用系统材质、透明层和高光描边呈现液态玻璃效果。")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.55))
+                    }
+
+                    settingsSection("插件与音源", icon: "square.stack.3d.up") {
+                        NavigationLink {
+                            CodaPluginHostView()
+                        } label: {
+                            HStack {
+                                Label("管理音乐插件", systemImage: "puzzlepiece.extension")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .foregroundStyle(.white)
+                        }
                     }
 
                     settingsSection("关于", icon: "info.circle") {
