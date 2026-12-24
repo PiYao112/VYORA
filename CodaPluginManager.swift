@@ -54,11 +54,13 @@ final class CodaPluginManager: ObservableObject {
 
             let manifestURL = directory.appendingPathComponent("plugin.json")
 
-            guard let data = try? Data(contentsOf: manifestURL),
-                  let manifest = try? JSONDecoder().decode(
+            guard
+                let data = try? Data(contentsOf: manifestURL),
+                let manifest = try? JSONDecoder().decode(
                     CodaPluginManifest.self,
                     from: data
-                  ) else {
+                )
+            else {
                 continue
             }
 
@@ -122,7 +124,9 @@ final class CodaPluginManager: ObservableObject {
 
     func loadPlugin(id: String) throws {
 
-        guard let infoIndex = plugins.firstIndex(where: { $0.id == id }) else {
+        guard let infoIndex = plugins.firstIndex(where: {
+            $0.id == id
+        }) else {
             throw CodaPluginManagerError.pluginNotFound
         }
 
@@ -133,12 +137,14 @@ final class CodaPluginManager: ObservableObject {
 
         guard FileManager.default.fileExists(atPath: directory.path) else {
             plugins[infoIndex].status = .failed
+            plugins[infoIndex].errorMessage = "插件安装目录不存在"
             throw CodaPluginManagerError.pluginDirectoryNotFound
         }
 
-        let runtime = CodaPluginRuntime()
+        // 使用 Runtime 单例，避免 private init() 访问错误
+        let runtime = CodaPluginRuntime.shared
 
-        runtime.onLog = { message in
+        runtime.onLog = { (message: String) in
             print("[VYORA Plugin] \(message)")
         }
 
@@ -167,7 +173,7 @@ final class CodaPluginManager: ObservableObject {
             do {
                 try loadPlugin(id: plugin.id)
             } catch {
-                print("[VYORA Plugin] 加载失败：\(plugin.name)")
+                print("[VYORA Plugin] 加载失败：\(plugin.name)：\(error.localizedDescription)")
             }
         }
     }
@@ -179,7 +185,9 @@ final class CodaPluginManager: ObservableObject {
         runtimes[id]?.unloadPlugin()
         runtimes.removeValue(forKey: id)
 
-        if let index = plugins.firstIndex(where: { $0.id == id }) {
+        if let index = plugins.firstIndex(where: {
+            $0.id == id
+        }) {
             plugins[index].status = .installed
             plugins[index].registeredSources = []
             plugins[index].errorMessage = nil
@@ -229,7 +237,9 @@ final class CodaPluginManager: ObservableObject {
 
     private func updatePlugin(_ info: CodaPluginInfo) {
 
-        if let index = plugins.firstIndex(where: { $0.id == info.id }) {
+        if let index = plugins.firstIndex(where: {
+            $0.id == info.id
+        }) {
             plugins[index] = info
         } else {
             plugins.append(info)
