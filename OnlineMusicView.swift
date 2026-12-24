@@ -1,14 +1,22 @@
+
 import SwiftUI
+import Foundation
 
 struct OnlineMusicView: View {
 
     @EnvironmentObject private var manager: MusicSourceManager
+
+    @StateObject private var pluginManager = CodaPluginManager.shared
 
     @State private var showingAddSource = false
     @State private var sourceName = ""
     @State private var sourceURL = ""
     @State private var errorMessage = ""
     @State private var searchText = ""
+
+    @State private var showingOperationAlert = false
+    @State private var operationMessage = ""
+    @State private var installingPluginID: String?
 
     private var filteredPlugins: [CodaPlugin] {
         let keyword = searchText.trimmingCharacters(
@@ -40,7 +48,7 @@ struct OnlineMusicView: View {
                         )
                         .font(.title2.bold())
 
-                        Text("管理音乐源，浏览在线音乐插件")
+                        Text("管理音乐源，安装和管理在线音乐插件")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -174,6 +182,7 @@ struct OnlineMusicView: View {
                 // MARK: 插件目录
 
                 Section {
+
                     VStack(alignment: .leading, spacing: 10) {
 
                         HStack {
@@ -196,11 +205,13 @@ struct OnlineMusicView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text(manager.catalogStatus.isEmpty
-                             ? "请先读取上方音乐源的插件目录"
-                             : manager.catalogStatus)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(
+                            manager.catalogStatus.isEmpty
+                            ? "请先读取上方音乐源的插件目录"
+                            : manager.catalogStatus
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 6)
 
@@ -211,50 +222,7 @@ struct OnlineMusicView: View {
                             .autocorrectionDisabled()
 
                         ForEach(filteredPlugins) { plugin in
-                            VStack(alignment: .leading, spacing: 7) {
-
-                                HStack {
-                                    Text(plugin.name)
-                                        .font(.headline)
-
-                                    Spacer()
-
-                                    Text("v\(plugin.version)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                Text(plugin.id)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-
-                                if let author = plugin.author,
-                                   !author.isEmpty {
-                                    Text("作者：\(author)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                if let description = plugin.description,
-                                   !description.isEmpty {
-                                    Text(description)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .fixedSize(
-                                            horizontal: false,
-                                            vertical: true
-                                        )
-                                }
-
-                                if let hash = plugin.sha256,
-                                   !hash.isEmpty {
-                                    Text("SHA-256：\(hash)")
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(.tertiary)
-                                        .textSelection(.enabled)
-                                }
-                            }
-                            .padding(.vertical, 8)
+                            pluginRow(plugin)
                         }
 
                         if filteredPlugins.isEmpty {
@@ -272,10 +240,92 @@ struct OnlineMusicView: View {
                     Text("在线音乐插件")
                 }
 
-                // MARK: 说明
+                // MARK: 已安装插件
+
+                Section("已安装的插件") {
+
+                    if pluginManager.plugins.isEmpty {
+                        Text("目前还没有安装插件")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(pluginManager.plugins) { plugin in
+                        VStack(alignment: .leading, spacing: 9) {
+
+                            HStack {
+                                Text(plugin.name)
+                                    .font(.headline)
+
+                                Spacer()
+
+                                Text(plugin.status.rawValue)
+                                    .font(.caption)
+                                    .foregroundStyle(
+                                        plugin.status == .running
+                                        ? Color.green
+                                        : Color.secondary
+                                    )
+                            }
+
+                            Text("ID：\(plugin.id)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Text("版本：\(plugin.version)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            if let error = plugin.errorMessage {
+                                Text(error)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+
+                            HStack {
+
+                                if plugin.status == .running {
+
+                                    Button {
+                                        pluginManager.unloadPlugin(
+                                            id: plugin.id
+                                        )
+                                    } label: {
+                                        Label("停止", systemImage: "stop.fill")
+                                    }
+                                    .buttonStyle(.bordered)
+
+                                } else {
+
+                                    Button {
+                                        loadPlugin(plugin.id)
+                                    } label: {
+                                        Label(
+                                            "加载插件",
+                                            systemImage: "play.fill"
+                                        )
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+
+                                Spacer()
+
+                                Button(role: .destructive) {
+                                    removePlugin(plugin.id)
+                                } label: {
+                                    Label("卸载", systemImage: "trash")
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                        .padding(.vertical, 7)
+                    }
+                }
+
+                // MARK: 功能说明
 
                 Section("功能说明") {
-                    Text("当前版本可以读取 Coda 插件目录并浏览插件信息。插件安装、插件运行、歌曲搜索和在线播放还需要继续开发。")
+                    Text("目前支持读取插件目录、下载插件包、安装插件、加载和卸载。歌曲搜索、登录、歌词和在线播放仍需要继续完成接口接入和测试。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -285,7 +335,219 @@ struct OnlineMusicView: View {
             .sheet(isPresented: $showingAddSource) {
                 addSourceSheet
             }
+            .alert(
+                "插件操作",
+                isPresented: $showingOperationAlert
+            ) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(operationMessage)
+            }
+            .onAppear {
+                pluginManager.refreshInstalledPlugins()
+            }
         }
+    }
+
+    // MARK: - 插件卡片
+
+    private func pluginRow(_ plugin: CodaPlugin) -> some View {
+
+        let installed = pluginManager.plugin(id: plugin.id)
+
+        return VStack(alignment: .leading, spacing: 9) {
+
+            HStack {
+                Text(plugin.name)
+                    .font(.headline)
+
+                Spacer()
+
+                Text("v\(plugin.version)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(plugin.id)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let author = plugin.author, !author.isEmpty {
+                Text("作者：\(author)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let description = plugin.description,
+               !description.isEmpty {
+                Text(description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(
+                        horizontal: false,
+                        vertical: true
+                    )
+            }
+
+            if let hash = plugin.sha256, !hash.isEmpty {
+                Text("SHA-256：\(hash)")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+                    .textSelection(.enabled)
+            }
+
+            HStack {
+
+                if let installed {
+
+                    Label(
+                        installed.status.rawValue,
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.green)
+
+                    Spacer()
+
+                    Button {
+                        loadPlugin(plugin.id)
+                    } label: {
+                        Label("加载", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(
+                        installed.status == .running ||
+                        pluginManager.isBusy
+                    )
+
+                } else {
+
+                    Button {
+                        installPlugin(plugin)
+                    } label: {
+
+                        if installingPluginID == plugin.id {
+                            ProgressView()
+                                .padding(.horizontal, 12)
+                        } else {
+                            Label(
+                                "安装插件",
+                                systemImage: "arrow.down.circle.fill"
+                            )
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(
+                        plugin.url == nil ||
+                        plugin.url?.isEmpty == true ||
+                        pluginManager.isBusy ||
+                        installingPluginID != nil
+                    )
+
+                    Spacer()
+
+                    if plugin.url == nil || plugin.url?.isEmpty == true {
+                        Text("没有下载地址")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 9)
+    }
+
+    // MARK: - 下载并安装插件
+
+    private func installPlugin(_ plugin: CodaPlugin) {
+
+        guard let address = plugin.url,
+              let downloadURL = URL(string: address),
+              let scheme = downloadURL.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              downloadURL.host != nil else {
+
+            showMessage("插件下载地址无效")
+            return
+        }
+
+        installingPluginID = plugin.id
+
+        Task {
+            do {
+                var request = URLRequest(url: downloadURL)
+                request.timeoutInterval = 60
+
+                let (downloadedURL, response) =
+                    try await URLSession.shared.download(for: request)
+
+                guard let http = response as? HTTPURLResponse,
+                      (200...299).contains(http.statusCode) else {
+                    throw DownloadError.invalidResponse
+                }
+
+                let temporaryURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(
+                        "\(UUID().uuidString).codaplugin"
+                    )
+
+                try FileManager.default.moveItem(
+                    at: downloadedURL,
+                    to: temporaryURL
+                )
+
+                defer {
+                    try? FileManager.default.removeItem(
+                        at: temporaryURL
+                    )
+                }
+
+                try await pluginManager.installPlugin(
+                    from: temporaryURL,
+                    expectedSHA256: plugin.sha256
+                )
+
+                pluginManager.refreshInstalledPlugins()
+
+                showMessage("插件 \(plugin.name) 安装成功。你可以尝试加载插件。")
+
+            } catch {
+                showMessage(
+                    "安装失败：\(error.localizedDescription)"
+                )
+            }
+
+            installingPluginID = nil
+        }
+    }
+
+    // MARK: - 加载插件
+
+    private func loadPlugin(_ id: String) {
+        do {
+            try pluginManager.loadPlugin(id: id)
+            showMessage("插件加载操作完成。请继续检查插件运行状态。")
+        } catch {
+            showMessage("插件加载失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 删除插件
+
+    private func removePlugin(_ id: String) {
+        do {
+            try pluginManager.removePlugin(id: id)
+            showMessage("插件已卸载")
+        } catch {
+            showMessage("卸载失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 提示
+
+    private func showMessage(_ message: String) {
+        operationMessage = message
+        showingOperationAlert = true
     }
 
     // MARK: - 添加音乐源页面
@@ -352,6 +614,16 @@ struct OnlineMusicView: View {
 
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - 下载错误
+
+    private enum DownloadError: LocalizedError {
+        case invalidResponse
+
+        var errorDescription: String? {
+            "服务器没有返回有效的插件文件"
         }
     }
 }
