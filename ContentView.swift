@@ -312,7 +312,7 @@ struct ContentView: View {
     }
 
     private var tabButtons: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 1) {
             tabBarItem(.player, "播放", "play.circle.fill")
             tabBarItem(.library, "曲库", "music.note.list")
             tabBarItem(.visualizer, "视觉", "waveform.path")
@@ -320,6 +320,7 @@ struct ContentView: View {
             tabBarItem(.plugins, "音源", "dot.radiowaves.left.and.right")
             tabBarItem(.settings, "设置", "gearshape.fill")
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func tabBarItem(_ tab: VYORATab, _ title: String, _ icon: String) -> some View {
