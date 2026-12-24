@@ -3,6 +3,7 @@ import JavaScriptCore
 import CryptoKit
 import CommonCrypto
 import Security
+import UIKit
 // MARK: - 本地化文本
 struct CodaLocalizedText: Decodable {
     let values: [String: String]
@@ -158,6 +159,7 @@ final class CodaPluginRuntime: NSObject {
         installNetworkBridge(context)
         installCodecBridge(context)
         installCryptoBridge(context)
+        installUIBridge(context)
         let bootstrap = """
         var module = { exports: {} };
         var exports = module.exports;
@@ -249,6 +251,19 @@ final class CodaPluginRuntime: NSObject {
                     clear: function(url) {
                         return __codaCookieClear(String(url));
                     }
+                }
+            },
+            ui: {
+                openWebSession: function(options) {
+                    return new Promise(function(resolve, reject) {
+                        __codaOpenWebSession(
+                            options || {},
+                            resolve,
+                            function(message) {
+                                reject(new Error(String(message)));
+                            }
+                        );
+                    });
                 }
             },
             codec: {
@@ -418,7 +433,10 @@ final class CodaPluginRuntime: NSObject {
         let block: @convention(block) (String) -> Void = { [weak self] message in
             self?.log(message)
         }
-        context.setObject(block, forKeyedSubscript: "__codaLog" as NSString)
+        context.setObject(
+            block,
+            forKeyedSubscript: "__codaLog" as NSString
+        )
     }
     // MARK: - 音乐源注册接口
     private func installSourceBridge(_ context: JSContext) {
@@ -443,7 +461,10 @@ final class CodaPluginRuntime: NSObject {
                 self.log("注册音乐源：\(name)")
             }
         }
-        context.setObject(block, forKeyedSubscript: "__codaRegisterSource" as NSString)
+        context.setObject(
+            block,
+            forKeyedSubscript: "__codaRegisterSource" as NSString
+        )
     }
     // MARK: - 存储接口
     private func installStorageBridge(_ context: JSContext) {
@@ -458,9 +479,18 @@ final class CodaPluginRuntime: NSObject {
             [weak self] key in
             self?.storage?.removeObject(forKey: key)
         }
-        context.setObject(getBlock, forKeyedSubscript: "__codaStorageGet" as NSString)
-        context.setObject(setBlock, forKeyedSubscript: "__codaStorageSet" as NSString)
-        context.setObject(removeBlock, forKeyedSubscript: "__codaStorageRemove" as NSString)
+        context.setObject(
+            getBlock,
+            forKeyedSubscript: "__codaStorageGet" as NSString
+        )
+        context.setObject(
+            setBlock,
+            forKeyedSubscript: "__codaStorageSet" as NSString
+        )
+        context.setObject(
+            removeBlock,
+            forKeyedSubscript: "__codaStorageRemove" as NSString
+        )
     }
     // MARK: - 网络接口
     private func installNetworkBridge(_ context: JSContext) {
@@ -532,7 +562,10 @@ final class CodaPluginRuntime: NSObject {
                 }
             }
         }
-        context.setObject(fetchBlock, forKeyedSubscript: "__codaFetch" as NSString)
+        context.setObject(
+            fetchBlock,
+            forKeyedSubscript: "__codaFetch" as NSString
+        )
         let cookieListBlock: @convention(block) (String) -> [[String: String]] = {
             [weak self] url in
             guard let cookies = self?.network?.cookies(for: url) else {
@@ -558,9 +591,84 @@ final class CodaPluginRuntime: NSObject {
             [weak self] url in
             self?.network?.clearCookies(for: url)
         }
-        context.setObject(cookieListBlock, forKeyedSubscript: "__codaCookieList" as NSString)
-        context.setObject(cookieGetBlock, forKeyedSubscript: "__codaCookieGet" as NSString)
-        context.setObject(cookieClearBlock, forKeyedSubscript: "__codaCookieClear" as NSString)
+        context.setObject(
+            cookieListBlock,
+            forKeyedSubscript: "__codaCookieList" as NSString
+        )
+        context.setObject(
+            cookieGetBlock,
+            forKeyedSubscript: "__codaCookieGet" as NSString
+        )
+        context.setObject(
+            cookieClearBlock,
+            forKeyedSubscript: "__codaCookieClear" as NSString
+        )
+    }
+    // MARK: - 网页会话接口
+    private func installUIBridge(_ context: JSContext) {
+        let openWebSessionBlock: @convention(block) (
+            JSValue,
+            JSValue,
+            JSValue
+        ) -> Void = { [weak self, weak context] optionsValue, resolve, reject in
+            guard let self else {
+                reject.call(withArguments: ["Plugin runtime unavailable"])
+                return
+            }
+            guard let context else {
+                reject.call(withArguments: ["JavaScript context unavailable"])
+                return
+            }
+            guard self.manifest?.permissions?.contains("ui.web") == true else {
+                reject.call(withArguments: ["Plugin permission ui.web is required"])
+                return
+            }
+            guard let options = optionsValue.toDictionary() as? [String: Any],
+                  let url = options["url"] as? String,
+                  !url.isEmpty else {
+                reject.call(withArguments: ["Invalid web session URL"])
+                return
+            }
+            let title = options["title"] as? String ?? "网页验证"
+            let userAgent = options["userAgent"] as? String
+            let finish = options["finish"] as? [String: Any] ?? [:]
+            let finishURLPrefix = finish["urlPrefix"] as? String
+            let finishButton = finish["button"] as? String
+            guard URL(string: url) != nil else {
+                reject.call(withArguments: ["Invalid web session URL"])
+                return
+            }
+            Task { @MainActor in
+                CodaPluginWebSessionCenter.shared.present(
+                    url: url,
+                    title: title,
+                    userAgent: userAgent,
+                    finishURLPrefix: finishURLPrefix,
+                    finishButton: finishButton
+                ) { result in
+                    if let error = result["error"] as? String {
+                        reject.call(withArguments: [error])
+                        return
+                    }
+                    let resultObject = JSValue(
+                        newObjectIn: context
+                    )
+                    resultObject?.setObject(
+                        result["url"] ?? "",
+                        forKeyedSubscript: "url" as NSString
+                    )
+                    if let resultObject {
+                        resolve.call(withArguments: [resultObject])
+                    } else {
+                        reject.call(withArguments: ["Could not create web session result"])
+                    }
+                }
+            }
+        }
+        context.setObject(
+            openWebSessionBlock,
+            forKeyedSubscript: "__codaOpenWebSession" as NSString
+        )
     }
     // MARK: - 编码接口
     private func installCodecBridge(_ context: JSContext) {
@@ -588,12 +696,30 @@ final class CodaPluginRuntime: NSObject {
         let hexDecode: @convention(block) (String) -> [UInt8] = { value in
             Self.dataFromHex(value).map { $0 }
         }
-        context.setObject(base64Encode, forKeyedSubscript: "__codaBase64Encode" as NSString)
-        context.setObject(base64Decode, forKeyedSubscript: "__codaBase64Decode" as NSString)
-        context.setObject(utf8Encode, forKeyedSubscript: "__codaUTF8Encode" as NSString)
-        context.setObject(utf8Decode, forKeyedSubscript: "__codaUTF8Decode" as NSString)
-        context.setObject(hexEncode, forKeyedSubscript: "__codaHexEncode" as NSString)
-        context.setObject(hexDecode, forKeyedSubscript: "__codaHexDecode" as NSString)
+        context.setObject(
+            base64Encode,
+            forKeyedSubscript: "__codaBase64Encode" as NSString
+        )
+        context.setObject(
+            base64Decode,
+            forKeyedSubscript: "__codaBase64Decode" as NSString
+        )
+        context.setObject(
+            utf8Encode,
+            forKeyedSubscript: "__codaUTF8Encode" as NSString
+        )
+        context.setObject(
+            utf8Decode,
+            forKeyedSubscript: "__codaUTF8Decode" as NSString
+        )
+        context.setObject(
+            hexEncode,
+            forKeyedSubscript: "__codaHexEncode" as NSString
+        )
+        context.setObject(
+            hexDecode,
+            forKeyedSubscript: "__codaHexDecode" as NSString
+        )
     }
     // MARK: - 加密接口
     private func installCryptoBridge(_ context: JSContext) {
@@ -665,7 +791,6 @@ final class CodaPluginRuntime: NSObject {
                         using: symmetricKey,
                         nonce: nonce
                     )
-                    // 插件需要 ciphertext + tag，不包含 nonce。
                     result = sealed.ciphertext + sealed.tag
                 } else {
                     let iv: Data
@@ -817,7 +942,9 @@ final class CodaPluginRuntime: NSObject {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -11,
-                userInfo: [NSLocalizedDescriptionKey: "RSA 公钥不是有效的 Base64 数据"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: "RSA 公钥不是有效的 Base64 数据"
+                ]
             )
         }
         return decoded
@@ -829,8 +956,6 @@ final class CodaPluginRuntime: NSObject {
         guard !bytes.isEmpty else {
             return (data, nil)
         }
-        // 识别 X.509 SubjectPublicKeyInfo：
-        // SEQUENCE -> AlgorithmIdentifier + BIT STRING -> PKCS#1 RSA key
         if let outer = readDERElement(bytes, at: 0),
            outer.tag == 0x30,
            let algorithm = readDERElement(bytes, at: outer.contentStart),
@@ -922,21 +1047,27 @@ final class CodaPluginRuntime: NSObject {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "AES 密钥长度必须为 16、24 或 32 字节"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: "AES 密钥长度必须为 16、24 或 32 字节"
+                ]
             )
         }
         guard iv.count == kCCBlockSizeAES128 else {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -2,
-                userInfo: [NSLocalizedDescriptionKey: "AES-CBC IV 必须为 16 字节"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: "AES-CBC IV 必须为 16 字节"
+                ]
             )
         }
         if !padding && input.count % kCCBlockSizeAES128 != 0 {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -6,
-                userInfo: [NSLocalizedDescriptionKey: "关闭 Padding 时，AES-CBC 输入长度必须是 16 字节的整数倍"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: "关闭 Padding 时，AES-CBC 输入长度必须是 16 字节的整数倍"
+                ]
             )
         }
         let outputLength = input.count + (padding ? kCCBlockSizeAES128 : 0)
@@ -970,7 +1101,9 @@ final class CodaPluginRuntime: NSObject {
             throw NSError(
                 domain: "CodaCrypto",
                 code: Int(status),
-                userInfo: [NSLocalizedDescriptionKey: "AES-CBC 加密失败"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: "AES-CBC 加密失败"
+                ]
             )
         }
         output.count = movedBytes
@@ -1000,7 +1133,9 @@ final class CodaPluginRuntime: NSObject {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -3,
-                userInfo: [NSLocalizedDescriptionKey: message]
+                userInfo: [
+                    NSLocalizedDescriptionKey: message
+                ]
             )
         }
         let algorithm = SecKeyAlgorithm.rsaEncryptionPKCS1
@@ -1012,7 +1147,9 @@ final class CodaPluginRuntime: NSObject {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -4,
-                userInfo: [NSLocalizedDescriptionKey: "当前 RSA 公钥不支持 PKCS#1 加密"]
+                userInfo: [
+                    NSLocalizedDescriptionKey: "当前 RSA 公钥不支持 PKCS#1 加密"
+                ]
             )
         }
         var encryptionError: Unmanaged<CFError>?
@@ -1027,7 +1164,9 @@ final class CodaPluginRuntime: NSObject {
             throw NSError(
                 domain: "CodaCrypto",
                 code: -5,
-                userInfo: [NSLocalizedDescriptionKey: message]
+                userInfo: [
+                    NSLocalizedDescriptionKey: message
+                ]
             )
         }
         return encrypted as Data
