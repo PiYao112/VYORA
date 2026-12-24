@@ -111,6 +111,9 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (en, Base,);
 			mainGroup = D00000000000000000000001;
+			packageReferences = (
+				Y00000000000000000000001,
+			);
 			productRefGroup = D00000000000000000000002;
 			projectDirPath = "";
 			projectRoot = "";
@@ -211,13 +214,19 @@
 /* Begin XCConfigurationList section */
 		F00000000000000000000001 = {
 			isa = XCConfigurationList;
-			buildConfigurations = (H00000000000000000000001, H00000000000000000000002,);
+			buildConfigurations = (
+				H00000000000000000000001,
+				H00000000000000000000002,
+			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		F00000000000000000000002 = {
 			isa = XCConfigurationList;
-			buildConfigurations = (H00000000000000000000003, H00000000000000000000004,);
+			buildConfigurations = (
+				H00000000000000000000003,
+				H00000000000000000000004,
+			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
