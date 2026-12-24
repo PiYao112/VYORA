@@ -179,20 +179,23 @@ struct ContentView: View {
         }
     }
 
-    // 六项 Liquid Glass 导航：iOS 26+ 将底座与选中态放入同一个原生玻璃容器。
+    // 六项 Liquid Glass 导航：iOS 26 原生玻璃，旧系统使用材质兼容。
     @ViewBuilder
     private var floatingTabBar: some View {
         GeometryReader { geo in
             Group {
                 if #available(iOS 26.0, *) {
+                    // 底座与选中项必须位于同一个 GlassEffectContainer 内，
+                    // 让系统统一执行 Liquid Glass 的融合、折射与交互效果。
                     GlassEffectContainer(spacing: 12) {
-                        tabButtons
-                            .padding(7)
-                            .background {
-                                // 直接对胶囊形状应用系统玻璃，避免 clear-fill 背景层削弱玻璃呈现。
-                                Capsule()
-                                    .glassEffect(.regular, in: Capsule())
-                            }
+                        ZStack {
+                            Capsule()
+                                .fill(.clear)
+                                .glassEffect(.regular, in: Capsule())
+
+                            tabButtons
+                                .padding(7)
+                        }
                     }
                 } else {
                     tabButtons
