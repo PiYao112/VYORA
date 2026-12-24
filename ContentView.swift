@@ -59,6 +59,7 @@ struct ContentView: View {
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
     @State private var selectedTab: VYORATab = .player
+    @Namespace private var tabGlassAnimation
     @State private var backgroundImage: UIImage?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var showingImporter = false
@@ -103,45 +104,12 @@ struct ContentView: View {
         ZStack {
             backgroundView
 
-            TabView(selection: $selectedTab) {
-                playerPage
-                    .tabItem {
-                        Label("播放", systemImage: "play.circle.fill")
-                    }
-                    .tag(VYORATab.player)
-
-                MusicLibraryView()
-                    .environmentObject(audio)
-                    .tabItem {
-                        Label("曲库", systemImage: "music.note.list")
-                    }
-                    .tag(VYORATab.library)
-
-                visualizerTab
-                    .tabItem {
-                        Label("视觉", systemImage: "waveform.path")
-                    }
-                    .tag(VYORATab.visualizer)
-
-                equalizerTab
-                    .tabItem {
-                        Label("音效", systemImage: "slider.horizontal.3")
-                    }
-                    .tag(VYORATab.equalizer)
-
-                CodaPluginHostView()
-                    .tabItem {
-                        Label("音源", systemImage: "dot.radiowaves.left.and.right")
-                    }
-                    .tag(VYORATab.plugins)
-
-                settingsView
-                    .tabItem {
-                        Label("设置", systemImage: "gearshape.fill")
-                    }
-                    .tag(VYORATab.settings)
-            }
-            .tint(vyoraAccent)
+            selectedPage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    floatingTabBar
+                }
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: selectedTab)
         }
         .sheet(isPresented: $showingImporter) {
             AudioDocumentPicker(
@@ -192,6 +160,119 @@ struct ContentView: View {
     }
 
     // MARK: - 播放主页
+
+    @ViewBuilder
+    private var selectedPage: some View {
+        switch selectedTab {
+        case .player:
+            playerPage
+        case .library:
+            MusicLibraryView().environmentObject(audio)
+        case .visualizer:
+            visualizerTab
+        case .equalizer:
+            equalizerTab
+        case .plugins:
+            CodaPluginHostView()
+        case .settings:
+            settingsView
+        }
+    }
+
+    // 六项 Liquid Glass 导航：iOS 26 原生玻璃，旧系统使用材质兼容。
+    @ViewBuilder
+    private var floatingTabBar: some View {
+        GeometryReader { geo in
+            Group {
+                if #available(iOS 26.0, *) {
+                    GlassEffectContainer(spacing: 12) {
+                        tabButtons
+                    }
+                    .padding(7)
+                    .background {
+                        Capsule()
+                            .fill(.clear)
+                            .glassEffect(.regular, in: Capsule())
+                    }
+                } else {
+                    tabButtons
+                        .padding(7)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                        .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 1))
+                }
+            }
+            .contentShape(Capsule())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        let width = max(geo.size.width - 14, 1)
+                        let index = min(max(Int((value.location.x - 7) / (width / 6)), 0), 5)
+                        let tabs: [VYORATab] = [
+                            .player, .library, .visualizer, .equalizer, .plugins, .settings
+                        ]
+                        if selectedTab != tabs[index] {
+                            withAnimation(.interactiveSpring(response: 0.3, dampingFraction: 0.8)) {
+                                selectedTab = tabs[index]
+                            }
+                        }
+                    }
+            )
+            .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+        }
+        .frame(height: 66)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+    }
+
+    private var tabButtons: some View {
+        HStack(spacing: 2) {
+            tabBarItem(.player, "播放", "play.circle.fill")
+            tabBarItem(.library, "曲库", "music.note.list")
+            tabBarItem(.visualizer, "视觉", "waveform.path")
+            tabBarItem(.equalizer, "音效", "slider.horizontal.3")
+            tabBarItem(.plugins, "音源", "dot.radiowaves.left.and.right")
+            tabBarItem(.settings, "设置", "gearshape.fill")
+        }
+    }
+
+    private func tabBarItem(_ tab: VYORATab, _ title: String, _ icon: String) -> some View {
+        let selected = selectedTab == tab
+
+        return Button {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
+                selectedTab = tab
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: selected ? .semibold : .regular))
+                Text(title)
+                    .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background {
+                if selected {
+                    if #available(iOS 26.0, *) {
+                        Capsule()
+                            .fill(.clear)
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .glassEffectID("selected-tab", in: tabGlassAnimation)
+                    } else {
+                        Capsule()
+                            .fill(.regularMaterial)
+                            .overlay(Capsule().stroke(.white.opacity(0.35), lineWidth: 1))
+                            .matchedGeometryEffect(id: "selected-tab-fallback", in: tabGlassAnimation)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
 
     private var playerPage: some View {
         GeometryReader { proxy in
