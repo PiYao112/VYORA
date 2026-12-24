@@ -67,7 +67,7 @@ final class CodaPluginManager: ObservableObject {
             refreshed.append(
                 CodaPluginInfo(
                     id: manifest.id,
-                    name: manifest.name,
+                    name: manifest.displayName,
                     version: manifest.version,
                     status: oldInfo?.status ?? .installed,
                     errorMessage: oldInfo?.errorMessage,
@@ -103,7 +103,7 @@ final class CodaPluginManager: ObservableObject {
 
             let info = CodaPluginInfo(
                 id: result.manifest.id,
-                name: result.manifest.name,
+                name: result.manifest.displayName,
                 version: result.manifest.version,
                 status: .installed,
                 errorMessage: nil,
