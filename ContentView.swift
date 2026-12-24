@@ -50,6 +50,7 @@ struct ContentView: View {
 
     @StateObject private var musicSourceManager = MusicSourceManager()
     @State private var showingOnlineMusic = false
+    @State private var showingPluginManager = false
 
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
     @AppStorage("VYORA.backgroundOpacity") private var backgroundOpacity = 0.42
@@ -147,6 +148,12 @@ struct ContentView: View {
                 .environmentObject(musicSourceManager)
                 .preferredColorScheme(.dark)
         }
+        .sheet(isPresented: $showingPluginManager) {
+            NavigationStack {
+                CodaPluginHostView()
+            }
+            .preferredColorScheme(.dark)
+        }
         .alert("VYORA", isPresented: $showingMessage) {
             Button("好的", role: .cancel) { }
         } message: {
@@ -234,8 +241,8 @@ struct ContentView: View {
             quickAction(title: "导入音乐", subtitle: "本地文件", icon: "plus", tint: .purple) {
                 showingImporter = true
             }
-            quickAction(title: "在线音乐", subtitle: "音乐源", icon: "globe", tint: .cyan) {
-                showingOnlineMusic = true
+            quickAction(title: "音乐源", subtitle: "QQ 音乐与插件", icon: "puzzlepiece.extension", tint: .cyan) {
+                showingPluginManager = true
             }
             quickAction(title: "我的曲库", subtitle: "全部歌曲", icon: "music.note.list", tint: .pink) {
                 selectedTab = .library
