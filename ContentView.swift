@@ -54,7 +54,8 @@ struct ContentView: View {
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
     @AppStorage("VYORA.backgroundOpacity") private var backgroundOpacity = 0.42
     @AppStorage("VYORA.backgroundBlur") private var backgroundBlur = 8.0
-    @AppStorage("VYORA.theme") private var themeName = "紫夜"
+    @AppStorage("VYORA.theme") private var themeName = "星空紫蓝"
+    @AppStorage("VYORA.displayMode") private var displayMode = "dark"
     @AppStorage("VYORA.glassStrength") private var glassStrength = 0.78
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
@@ -85,17 +86,21 @@ struct ContentView: View {
 
     private var themeColors: [Color] {
         switch themeName {
-        case "海蓝":
-            return [Color(red: 0.025, green: 0.10, blue: 0.20),
-                    Color(red: 0.025, green: 0.22, blue: 0.30), .black]
-        case "玫瑰":
-            return [Color(red: 0.20, green: 0.055, blue: 0.16),
-                    Color(red: 0.20, green: 0.035, blue: 0.12), .black]
-        case "纯黑":
-            return [.black, Color(white: 0.045), .black]
+        case "冰晶天空":
+            return [Color(red: 0.035, green: 0.16, blue: 0.30), Color(red: 0.08, green: 0.34, blue: 0.48), .black]
+        case "赛博霓虹":
+            return [Color(red: 0.20, green: 0.025, blue: 0.28), Color(red: 0.015, green: 0.22, blue: 0.27), .black]
+        case "极光翡翠":
+            return [Color(red: 0.015, green: 0.22, blue: 0.19), Color(red: 0.025, green: 0.12, blue: 0.20), .black]
+        case "深空星球":
+            return [Color(red: 0.055, green: 0.075, blue: 0.22), Color(red: 0.025, green: 0.12, blue: 0.25), .black]
+        case "幻彩紫莲":
+            return [Color(red: 0.24, green: 0.045, blue: 0.24), Color(red: 0.12, green: 0.055, blue: 0.30), .black]
+        // 兼容旧版本保存的主题名称“紫夜”。
+        case "紫夜", "星空紫蓝":
+            return [Color(red: 0.10, green: 0.055, blue: 0.23), Color(red: 0.035, green: 0.055, blue: 0.16), .black]
         default:
-            return [Color(red: 0.10, green: 0.055, blue: 0.23),
-                    Color(red: 0.035, green: 0.055, blue: 0.16), .black]
+            return [Color(red: 0.10, green: 0.055, blue: 0.23), Color(red: 0.035, green: 0.055, blue: 0.16), .black]
         }
     }
 
@@ -147,7 +152,6 @@ struct ContentView: View {
         .sheet(isPresented: $showingOnlineMusic) {
             OnlineMusicView()
                 .environmentObject(musicSourceManager)
-                .preferredColorScheme(.dark)
         }
         .alert("VYORA", isPresented: $showingMessage) {
             Button("好的", role: .cancel) { }
@@ -176,7 +180,7 @@ struct ContentView: View {
             visualizerStyle = VisualizerStyle(rawValue: savedVisualizerStyle) ?? .spectrum
         }
         .onChange(of: backgroundPath) { _ in loadBackgroundImage() }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(displayMode == "dark" ? .dark : displayMode == "light" ? .light : nil)
     }
 
     // MARK: - 播放主页
@@ -825,12 +829,26 @@ struct ContentView: View {
                     }
 
                     settingsSection("外观主题", icon: "paintpalette") {
-                        HStack(spacing: 10) {
-                            themeButton("紫夜", colors: [.purple, .indigo, .black])
-                            themeButton("海蓝", colors: [.blue, .teal, .black])
-                            themeButton("玫瑰", colors: [.pink, .purple, .black])
-                            themeButton("纯黑", colors: [.black, .gray, .black])
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                            themeButton("星空紫蓝", colors: [.purple, .indigo, .black])
+                            themeButton("冰晶天空", colors: [.cyan, .blue, .black])
+                            themeButton("赛博霓虹", colors: [.pink, .cyan, .black])
+                            themeButton("极光翡翠", colors: [.mint, .teal, .black])
+                            themeButton("深空星球", colors: [.indigo, .blue, .black])
+                            themeButton("幻彩紫莲", colors: [.purple, .pink, .black])
                         }
+                    }
+
+                    settingsSection("显示模式", icon: "circle.lefthalf.filled") {
+                        Picker("显示模式", selection: $displayMode) {
+                            Text("深色").tag("dark")
+                            Text("浅色").tag("light")
+                            Text("跟随系统").tag("system")
+                        }
+                        .pickerStyle(.segmented)
+                        Text("显示模式会自动保存。部分页面目前仍采用深色玻璃视觉样式。")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
                     }
 
                     settingsSection("自定义背景", icon: "photo") {
@@ -898,7 +916,7 @@ struct ContentView: View {
                     }
 
                     Button("恢复默认外观") {
-                        themeName = "紫夜"
+                        themeName = "星空紫蓝"
                         backgroundOpacity = 0.42
                         backgroundBlur = 8
                         glassStrength = 0.78
@@ -1276,7 +1294,6 @@ struct VisualizerFullScreenView: View {
             .padding(.top, 20)
         }
         .onAppear { style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum }
-        .preferredColorScheme(.dark)
     }
 }
 
