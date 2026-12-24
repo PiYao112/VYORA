@@ -1,366 +1,299 @@
 import SwiftUI
-// MARK: - VYORA 通用插件运行容器
+import UniformTypeIdentifiers
+
+/// VYORA 插件与音乐源管理页面
 @MainActor
 struct CodaPluginHostView: View {
     @StateObject private var manager = CodaPluginManager.shared
-    @State private var selectedPluginID = ""
-    @State private var showContainer = false
-    @State private var showError = false
-    @State private var errorMessage = ""
+
+    @State private var showingImporter = false
+    @State private var showingDeleteConfirmation = false
+    @State private var pluginPendingDeletion: CodaPluginInfo?
+    @State private var alertMessage: String?
+    @State private var showingAlert = false
+    @State private var isInstalling = false
+
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("VYORA PLUGINS")
-                            .font(.caption)
-                            .fontWeight(.bold)
-                            .foregroundColor(.secondary)
-                        Text("插件中心")
-                            .font(.largeTitle)
-                            .fontWeight(.bold)
-                        Text("运行并打开已安装的插件")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 8)
+        List {
+            installSection
+            installedPluginsSection
+            informationSection
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("音乐源管理")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    manager.refreshInstalledPlugins()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
                 }
-                Section("已安装插件") {
-                    if manager.plugins.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "puzzlepiece.extension")
-                                .font(.system(size: 36))
-                                .foregroundColor(.secondary)
-                            Text("暂时没有已安装的插件")
-                                .font(.headline)
-                            Text("安装插件后，它们会显示在这里。")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 28)
-                    } else {
-                        ForEach(manager.plugins) { plugin in
-                            pluginRow(plugin)
-                        }
-                    }
-                }
-                Section {
-                    HStack {
-                        Image(systemName: "shippingbox")
-                            .foregroundColor(.secondary)
-                        Text("通用插件运行容器")
-                            .font(.subheadline)
-                        Spacer()
-                        Text("VYORA")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        manager.refreshInstalledPlugins()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-            }
-            .onAppear {
-                manager.refreshInstalledPlugins()
-            }
-            .navigationDestination(isPresented: $showContainer) {
-                if !selectedPluginID.isEmpty {
-                    CodaPluginContainerView(
-                        pluginID: selectedPluginID,
-                        manager: manager
-                    )
-                }
-            }
-            .alert("插件启动失败", isPresented: $showError) {
-                Button("知道了", role: .cancel) {}
-            } message: {
-                Text(errorMessage)
+                .disabled(manager.isBusy || isInstalling)
+                .accessibilityLabel("刷新插件列表")
             }
         }
+        .fileImporter(
+            isPresented: $showingImporter,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false,
+            onCompletion: handleImport
+        )
+        .confirmationDialog(
+            "确定卸载这个插件？",
+            isPresented: $showingDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("卸载插件", role: .destructive) {
+                deletePendingPlugin()
+            }
+            Button("取消", role: .cancel) {
+                pluginPendingDeletion = nil
+            }
+        } message: {
+            Text("卸载后需要重新导入插件包才能使用。")
+        }
+        .alert("插件管理", isPresented: $showingAlert) {
+            Button("好", role: .cancel) { }
+        } message: {
+            Text(alertMessage ?? "操作完成")
+        }
+        .onAppear {
+            manager.refreshInstalledPlugins()
+        }
     }
-    // MARK: - 插件列表行
-    @ViewBuilder
-    private func pluginRow(_ plugin: CodaPluginInfo) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13)
-                    .fill(Color.blue.opacity(0.12))
-                    .frame(width: 48, height: 48)
-                Image(systemName: plugin.id.lowercased().contains("qq")
-                      ? "music.note"
-                      : "puzzlepiece.extension")
-                    .font(.system(size: 22))
-                    .foregroundColor(.blue)
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(plugin.name)
-                    .font(.headline)
-                Text("版本 \(plugin.version)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(statusColor(plugin.status))
-                        .frame(width: 7, height: 7)
-                    Text(plugin.status.rawValue)
-                        .font(.caption)
-                        .foregroundColor(statusColor(plugin.status))
-                }
-            }
-            Spacer()
+
+    private var installSection: some View {
+        Section {
             Button {
-                openPlugin(plugin)
+                showingImporter = true
             } label: {
-                Text(manager.isPluginRunning(id: plugin.id) ? "进入" : "运行")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 17)
-                    .padding(.vertical, 9)
-                    .background(Color.blue)
-                    .clipShape(Capsule())
+                HStack(spacing: 12) {
+                    Image(systemName: "plus.app.fill")
+                        .font(.system(size: 25))
+                        .foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("安装音乐插件")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text("选择 .codaplugin 插件文件进行安装")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if isInstalling || manager.isBusy {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        }
-        .padding(.vertical, 6)
-    }
-    // MARK: - 启动并进入插件
-    private func openPlugin(_ plugin: CodaPluginInfo) {
-        do {
-            if !manager.isPluginRunning(id: plugin.id) {
-                try manager.loadPlugin(id: plugin.id)
-            }
-            selectedPluginID = plugin.id
-            showContainer = true
-        } catch {
-            errorMessage = error.localizedDescription
-            showError = true
+            .disabled(isInstalling || manager.isBusy)
+        } header: {
+            Text("添加音乐源")
+        } footer: {
+            Text("从“文件”中选择你下载的 .codaplugin 文件。安装完成后会显示在下方列表。")
         }
     }
-    private func statusColor(_ status: CodaPluginStatus) -> Color {
-        switch status {
-        case .running:
-            return .green
-        case .loading:
-            return .orange
-        case .failed:
-            return .red
-        case .installed:
-            return .blue
-        case .notInstalled:
-            return .secondary
-        }
-    }
-}
-// MARK: - 插件通用运行页面
-@MainActor
-private struct CodaPluginContainerView: View {
-    let pluginID: String
-    @ObservedObject var manager: CodaPluginManager
-    @State private var searchText = ""
-    private var plugin: CodaPluginInfo? {
-        manager.plugin(id: pluginID)
-    }
-    private var isQQMusic: Bool {
-        pluginID.lowercased().contains("qq") ||
-        plugin?.name.localizedCaseInsensitiveContains("QQ") == true
-    }
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // 插件顶部信息
-                VStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 24)
-                            .fill(Color.blue.opacity(0.12))
-                            .frame(width: 82, height: 82)
-                        Image(systemName: isQQMusic
-                              ? "music.note"
-                              : "puzzlepiece.extension")
-                            .font(.system(size: 38))
-                            .foregroundColor(.blue)
-                    }
-                    Text(plugin?.name ?? "插件")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(manager.isPluginRunning(id: pluginID)
-                                  ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
-                        Text(manager.isPluginRunning(id: pluginID)
-                             ? "插件运行中" : "插件未运行")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    Text("版本 \(plugin?.version ?? "--")")
+
+    private var installedPluginsSection: some View {
+        Section {
+            if manager.plugins.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "puzzlepiece.extension")
+                        .font(.system(size: 34))
+                        .foregroundStyle(.secondary)
+                    Text("还没有安装音乐插件")
+                        .font(.headline)
+                    Text("点击上方“安装音乐插件”，导入 QQ 音乐等音源插件。")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 24)
-                if isQQMusic {
-                    qqMusicInterface
-                } else {
-                    generalPluginInterface
+                .padding(.vertical, 24)
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(manager.plugins) { plugin in
+                    pluginRow(plugin)
                 }
-                // 已注册音乐源
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("插件注册信息", systemImage: "list.bullet.rectangle")
+            }
+        } header: {
+            HStack {
+                Text("已安装插件")
+                Spacer()
+                Text("\(manager.plugins.count) 个")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func pluginRow(_ plugin: CodaPluginInfo) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 23))
+                    .foregroundStyle(.tint)
+                    .frame(width: 36, height: 36)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(plugin.name)
                         .font(.headline)
-                    let sources = manager.registeredSources(for: pluginID)
-                    if sources.isEmpty {
-                        emptyState(
-                            icon: "music.note.list",
-                            title: "暂无注册音乐源",
-                            detail: "插件加载并注册音乐源后，会显示在这里。"
-                        )
-                    } else {
-                        ForEach(sources) { source in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(source.name)
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                if !source.description.isEmpty {
-                                    Text(source.description)
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                Text(source.id)
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color.secondary.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
+                        .foregroundStyle(.primary)
+                    Text("版本 \(plugin.version) · \(plugin.id)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(statusColor(plugin.status))
+                            .frame(width: 7, height: 7)
+                        Text(plugin.status.rawValue)
+                            .font(.caption)
+                            .foregroundStyle(statusColor(plugin.status))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(Color.secondary.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                // 停止插件
-                Button(role: .destructive) {
-                    manager.unloadPlugin(id: pluginID)
+                Spacer(minLength: 4)
+                Menu {
+                    if manager.isPluginRunning(id: plugin.id) {
+                        Button {
+                            manager.unloadPlugin(id: plugin.id)
+                        } label: {
+                            Label("停止插件", systemImage: "stop.circle")
+                        }
+                    } else {
+                        Button {
+                            loadPlugin(plugin)
+                        } label: {
+                            Label("运行插件", systemImage: "play.circle")
+                        }
+                    }
+                    Button(role: .destructive) {
+                        pluginPendingDeletion = plugin
+                        showingDeleteConfirmation = true
+                    } label: {
+                        Label("卸载插件", systemImage: "trash")
+                    }
                 } label: {
-                    Label("停止插件", systemImage: "stop.circle")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.red.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 8)
                 }
-                .padding(.top, 8)
-                .disabled(!manager.isPluginRunning(id: pluginID))
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 30)
-        }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("插件运行")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-    // MARK: - QQ 音乐界面
-    private var qqMusicInterface: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("QQ 音乐", systemImage: "music.note")
-                .font(.headline)
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                TextField("搜索歌曲、歌手或专辑", text: $searchText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .disabled(true)
+
+            if let error = plugin.errorMessage, !error.isEmpty {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
-            .padding(14)
-            .background(Color.secondary.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 13))
-            Button {} label: {
-                Label("搜索音乐", systemImage: "magnifyingglass")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(13)
-                    .background(Color.blue.opacity(0.15))
-                    .foregroundColor(.blue)
-                    .clipShape(RoundedRectangle(cornerRadius: 13))
+
+            if manager.isPluginRunning(id: plugin.id) {
+                NavigationLink {
+                    CodaPluginContainerView(pluginID: plugin.id, manager: manager)
+                } label: {
+                    Label("进入插件", systemImage: "arrow.up.right.square")
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.top, 2)
+            } else {
+                Button {
+                    loadPlugin(plugin)
+                } label: {
+                    Label("运行插件", systemImage: "play.fill")
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.top, 2)
             }
-            .disabled(true)
-            Divider()
-            Label("歌曲列表", systemImage: "music.note.list")
-                .font(.headline)
-            emptyState(
-                icon: "music.note",
-                title: "等待音乐搜索接口接入",
-                detail: "接入 QQ 音乐插件搜索能力后，歌曲结果将在这里显示。"
-            )
-            Divider()
-            Label("正在播放", systemImage: "play.circle")
-                .font(.headline)
-            emptyState(
-                icon: "waveform",
-                title: "暂无播放内容",
-                detail: "后续将连接 VYORA 主播放器。"
-            )
-            Divider()
-            Label("歌词", systemImage: "text.aligncenter")
-                .font(.headline)
-            emptyState(
-                icon: "text.quote",
-                title: "暂无歌词",
-                detail: "接入歌词接口后将在这里显示。"
-            )
+
+            let sources = manager.registeredSources(for: plugin.id)
+            if !sources.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("已注册音乐源")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(sources.indices), id: \.self) { index in
+                        Text("• \(String(describing: sources[index]))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .padding(.vertical, 8)
     }
-    // MARK: - 其他插件通用界面
-    private var generalPluginInterface: some View {
-        VStack(spacing: 14) {
-            Label("插件运行空间", systemImage: "square.stack.3d.up")
-                .font(.headline)
-            emptyState(
-                icon: "puzzlepiece.extension",
-                title: "插件已进入运行容器",
-                detail: "这里是通用插件页面。后续可以根据插件能力加载对应的操作界面。"
-            )
+
+    private var informationSection: some View {
+        Section {
+            Label("插件安装", systemImage: "shippingbox")
+            Label("运行与停止", systemImage: "playpause")
+            Label("插件卸载", systemImage: "trash")
+            Label("音乐源入口", systemImage: "music.note")
+        } header: {
+            Text("管理功能")
+        } footer: {
+            Text("插件能否正常搜索和播放歌曲，还取决于插件自身与 VYORA 播放器接口是否兼容。")
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(Color.secondary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
-    // MARK: - 空状态组件
-    private func emptyState(
-        icon: String,
-        title: String,
-        detail: String
-    ) -> some View {
-        VStack(spacing: 9) {
-            Image(systemName: icon)
-                .font(.system(size: 30))
-                .foregroundColor(.secondary)
-            Text(title)
-                .font(.subheadline)
-                .fontWeight(.semibold)
-            Text(detail)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            isInstalling = true
+            Task {
+                defer { isInstalling = false }
+                do {
+                    try await manager.installPlugin(from: url)
+                    manager.refreshInstalledPlugins()
+                    alertMessage = "插件安装成功：\(url.deletingPathExtension().lastPathComponent)"
+                    showingAlert = true
+                } catch {
+                    alertMessage = "安装失败：\(error.localizedDescription)"
+                    showingAlert = true
+                }
+            }
+        case .failure(let error):
+            alertMessage = "无法选择插件文件：\(error.localizedDescription)"
+            showingAlert = true
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
+    }
+
+    private func loadPlugin(_ plugin: CodaPluginInfo) {
+        do {
+            try manager.loadPlugin(id: plugin.id)
+            alertMessage = "\(plugin.name) 已启动。"
+        } catch {
+            alertMessage = "插件启动失败：\(error.localizedDescription)"
+        }
+        showingAlert = true
+    }
+
+    private func deletePendingPlugin() {
+        guard let plugin = pluginPendingDeletion else { return }
+        do {
+            try manager.removePlugin(id: plugin.id)
+            alertMessage = "已卸载：\(plugin.name)"
+        } catch {
+            alertMessage = "卸载失败：\(error.localizedDescription)"
+        }
+        pluginPendingDeletion = nil
+        showingAlert = true
+    }
+
+    private func statusColor(_ status: CodaPluginStatus) -> Color {
+        switch status {
+        case .running: return .green
+        case .loading: return .orange
+        case .failed: return .red
+        case .installed: return .secondary
+        case .notInstalled: return .secondary
+        }
     }
 }
