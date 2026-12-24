@@ -178,13 +178,9 @@ struct ContentView: View {
         }
     }
 
-    // 六项固定底栏：采用系统 Tab Bar 的平整布局，避免原生 TabView 超过五项时出现“更多”。
+    // 六项固定底栏：使用 iOS 26 原生 Liquid Glass，不触发 TabView 的“更多”收纳。
     private var floatingTabBar: some View {
         VStack(spacing: 0) {
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(height: 0.5)
-
             HStack(spacing: 0) {
                 tabBarItem(.player, title: "播放", icon: "play.circle.fill")
                 tabBarItem(.library, title: "曲库", icon: "music.note.list")
@@ -193,40 +189,19 @@ struct ContentView: View {
                 tabBarItem(.plugins, title: "音源", icon: "dot.radiowaves.left.and.right")
                 tabBarItem(.settings, title: "设置", icon: "gearshape.fill")
             }
-            .padding(.top, 7)
-            .padding(.bottom, 4)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
         }
-        .background {
-            ZStack(alignment: .top) {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-
-                LinearGradient(
-                    colors: [
-                        vyoraAccent.opacity(0.16),
-                        Color.cyan.opacity(0.055),
-                        Color.clear
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                Rectangle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.34),
-                                Color.white.opacity(0.08),
-                                vyoraAccent.opacity(0.22)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(height: 0.7)
-            }
-            .ignoresSafeArea(edges: .bottom)
+        .frame(maxWidth: .infinity)
+        // 关键：这是 iOS 26 的 Liquid Glass API，不是旧式 Material 模糊背景。
+        .glassEffect(.regular.tint(vyoraAccent.opacity(0.13)), in: .rect(cornerRadius: 0))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white.opacity(0.28))
+                .frame(height: 0.6)
+                .allowsHitTesting(false)
         }
+        .ignoresSafeArea(edges: .bottom)
     }
 
     private func tabBarItem(_ tab: VYORATab, title: String, icon: String) -> some View {
