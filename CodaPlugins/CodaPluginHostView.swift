@@ -545,82 +545,433 @@ private enum MusicSourceWebError: LocalizedError {
     }
 }
 
+// MARK: - 原生音乐歌曲模型
+private struct CodaMusicSong: Identifiable {
+    let id: String
+    let title: String
+    let artist: String
+    let album: String
+    let duration: String
+    let coverURL: URL?
+    let raw: [String: Any]
+
+    init?(raw: [String: Any]) {
+        let songID = raw["id"] as? String ?? ""
+        let songTitle = raw["title"] as? String ?? raw["name"] as? String ?? ""
+        guard !songTitle.isEmpty else { return nil }
+        id = songID.isEmpty ? UUID().uuidString : songID
+        title = songTitle
+
+        if let names = raw["artists"] as? [String] {
+            artist = names.joined(separator: " / ")
+        } else if let values = raw["artists"] as? [[String: Any]] {
+            artist = values.compactMap { $0["name"] as? String }.joined(separator: " / ")
+        } else {
+            artist = raw["artists"] as? String ?? "未知歌手"
+        }
+
+        if let albumObject = raw["album"] as? [String: Any] {
+            album = albumObject["name"] as? String ?? "未知专辑"
+        } else {
+            album = raw["album"] as? String ?? "未知专辑"
+        }
+
+        let milliseconds = raw["durationMs"] as? Double
+            ?? (raw["durationMs"] as? Int).map(Double.init)
+            ?? 0
+        let totalSeconds = max(0, Int(milliseconds / 1000))
+        duration = String(format: "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+        if let cover = raw["coverUrl"] as? String {
+            coverURL = URL(string: cover)
+        } else {
+            coverURL = nil
+        }
+        self.raw = raw
+    }
+}
+
 // MARK: - 原生插件运行工作台
 @MainActor
 struct CodaPluginContainerView: View {
     let pluginID: String
     @ObservedObject var manager: CodaPluginManager
+    @EnvironmentObject private var audio: AudioEngineManager
+
+    @State private var searchText = ""
+    @State private var songs: [CodaMusicSong] = []
+    @State private var selectedSong: CodaMusicSong?
+    @State private var lyricsText = "选择歌曲后显示歌词"
+    @State private var isSearching = false
+    @State private var isPlayingRequest = false
+    @State private var isLoadingLyrics = false
+    @State private var isLoggingIn = false
+    @State private var message: String?
+
+    private var sourceID: String {
+        manager.registeredSources(for: pluginID).first?.id ?? pluginID
+    }
+
+    private var pluginName: String {
+        manager.plugin(id: pluginID)?.name ?? "音乐源工作台"
+    }
 
     var body: some View {
-        Group {
-            if let plugin = manager.plugin(id: pluginID) {
-                List {
-                    Section {
-                        HStack(spacing: 14) {
-                            Image(systemName: "waveform.circle.fill")
-                                .font(.system(size: 42)).foregroundStyle(.tint)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(plugin.name).font(.title3.bold())
-                                Text("版本 \(plugin.version)").font(.caption).foregroundStyle(.secondary)
-                                Label(plugin.status.rawValue, systemImage: "circle.fill")
-                                    .font(.caption).foregroundStyle(manager.isPluginRunning(id: pluginID) ? Color.green : Color.secondary)
-                            }
-                        }
-                        .padding(.vertical, 8)
-                    }
-                    Section("音乐源运行状态") {
-                        if manager.isPluginRunning(id: pluginID) {
-                            Label("JavaScriptCore 插件运行中", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
-                        } else {
-                            Label("插件已停止", systemImage: "pause.circle")
-                                .foregroundStyle(.secondary)
-                        }
-                        Text("插件的网页登录/授权通过 Coda 的内置网页会话打开，不会跳出 VYORA。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Section("插件已注册的音乐源") {
-                        let sources = manager.registeredSources(for: pluginID)
-                        if sources.isEmpty {
-                            Text("插件尚未注册可展示的音乐源信息。")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(sources) { source in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(source.name).font(.headline)
-                                    if !source.description.isEmpty {
-                                        Text(source.description).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .padding(.vertical, 3)
-                            }
-                        }
-                    }
-                    if let error = plugin.errorMessage, !error.isEmpty {
-                        Section("错误信息") { Text(error).foregroundStyle(.red) }
-                    }
-                    Section("播放器连接") {
-                        Label("原生搜索、歌曲列表、歌词与音频播放接口待接通", systemImage: "point.3.connected.trianglepath.dotted")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Section {
-                        if manager.isPluginRunning(id: pluginID) {
-                            Button(role: .destructive) {
-                                manager.unloadPlugin(id: pluginID)
-                            } label: { Label("停止音乐源", systemImage: "stop.circle") }
-                        } else {
-                            Button {
-                                do { try manager.loadPlugin(id: pluginID) }
-                                catch { }
-                            } label: { Label("重新运行", systemImage: "play.circle.fill") }
-                        }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                playerStatusCard
+                loginCard
+                searchPanel
+                if isSearching {
+                    HStack { ProgressView(); Text("正在搜索歌曲…").font(.caption).foregroundStyle(.secondary) }
+                        .frame(maxWidth: .infinity)
                 }
-            } else {
-                ContentUnavailableView("找不到音乐源", systemImage: "music.note", description: Text("请返回管理页面刷新列表。"))
+                if !songs.isEmpty {
+                    songResults
+                } else if !isSearching {
+                    ContentUnavailableView(
+                        "搜索你喜欢的音乐",
+                        systemImage: "magnifyingglass",
+                        description: Text("输入歌名或歌手，搜索结果会显示在这里。")
+                    )
+                    .padding(.vertical, 12)
+                }
+                lyricsPanel
+                if let message, !message.isEmpty {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(message.hasPrefix("失败") ? .red : .secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(pluginName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await login() }
+                } label: {
+                    if isLoggingIn { ProgressView() }
+                    else { Image(systemName: "person.crop.circle.badge.key") }
+                }
+                .disabled(isLoggingIn || !manager.isPluginRunning(id: pluginID))
+                .accessibilityLabel("登录音乐源")
             }
         }
-        .navigationTitle("音乐源工作台")
-        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if !manager.isPluginRunning(id: pluginID) {
+                do { try manager.loadPlugin(id: pluginID) }
+                catch { message = "失败：\(error.localizedDescription)" }
+            }
+        }
+    }
+
+    private var playerStatusCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform.circle.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(pluginName).font(.headline)
+                    Text(manager.isPluginRunning(id: pluginID) ? "音乐源已连接到 VYORA 播放器" : "音乐源未运行")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Circle()
+                    .fill(manager.isPluginRunning(id: pluginID) ? Color.green : Color.secondary)
+                    .frame(width: 9, height: 9)
+            }
+            Divider()
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("当前播放").font(.caption).foregroundStyle(.secondary)
+                    Text(audio.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                }
+                Spacer()
+                Button {
+                    audio.isPlaying ? audio.pause() : audio.play()
+                } label: {
+                    Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3)
+                        .frame(width: 42, height: 42)
+                        .background(.thinMaterial, in: Circle())
+                }
+                .disabled(audio.currentURL == nil)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var loginCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "person.crop.circle.badge.checkmark")
+                .font(.title2).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("账号登录").font(.subheadline.weight(.semibold))
+                Text("在 VYORA 内打开音乐平台授权页面")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                Task { await login() }
+            } label: {
+                if isLoggingIn { ProgressView() }
+                else { Text("网页登录") }
+            }
+            .buttonStyle(.bordered)
+            .disabled(isLoggingIn || !manager.isPluginRunning(id: pluginID))
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var searchPanel: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("搜索歌曲、歌手", text: $searchText)
+                .submitLabel(.search)
+                .onSubmit { Task { await searchSongs() } }
+            Button {
+                Task { await searchSongs() }
+            } label: {
+                if isSearching { ProgressView() }
+                else { Text("搜索").fontWeight(.semibold) }
+            }
+            .disabled(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSearching || !manager.isPluginRunning(id: pluginID))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+
+    private var songResults: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("歌曲结果").font(.headline)
+                Spacer()
+                Text("\(songs.count) 首").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(songs) { song in
+                Button {
+                    selectedSong = song
+                    Task { await play(song) }
+                } label: {
+                    HStack(spacing: 12) {
+                        if let coverURL = song.coverURL {
+                            AsyncImage(url: coverURL) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                RoundedRectangle(cornerRadius: 9).fill(.quaternary)
+                            }
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                        } else {
+                            Image(systemName: "music.note")
+                                .font(.title2).foregroundStyle(.tint)
+                                .frame(width: 48, height: 48)
+                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(song.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                            Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(song.album).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Text(song.duration).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Image(systemName: selectedSong?.id == song.id && isPlayingRequest ? "waveform" : "play.circle")
+                            .font(.title3).foregroundStyle(.tint)
+                    }
+                    .padding(10)
+                    .background(selectedSong?.id == song.id ? Color.accentColor.opacity(0.10) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 13))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isPlayingRequest)
+            }
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var lyricsPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("歌词", systemImage: "text.quote").font(.headline)
+                Spacer()
+                if isLoadingLyrics { ProgressView() }
+            }
+            if let selectedSong {
+                Text(selectedSong.title).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(lyricsText)
+                .font(.system(size: 14))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding(.vertical, 8)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func searchSongs() async {
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return }
+        isSearching = true
+        message = nil
+        defer { isSearching = false }
+        do {
+            let result = try await manager.callSourceMethod(
+                pluginID: pluginID,
+                sourceID: sourceID,
+                capability: "search@1",
+                method: "searchSongs",
+                arguments: [keyword, 30, 0]
+            )
+            let items: [[String: Any]]
+            if let dictionary = result as? [String: Any] {
+                items = dictionary["items"] as? [[String: Any]] ?? []
+            } else {
+                items = result as? [[String: Any]] ?? []
+            }
+            songs = items.compactMap(CodaMusicSong.init(raw:))
+            if songs.isEmpty { message = "没有找到相关歌曲，请换个关键词试试。" }
+        } catch {
+            message = "失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func login() async {
+        isLoggingIn = true
+        message = nil
+        defer { isLoggingIn = false }
+        do {
+            let nickname = try await manager.login(pluginID: pluginID, sourceID: sourceID)
+            message = "已登录：\(nickname)"
+        } catch {
+            message = "失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func play(_ song: CodaMusicSong) async {
+        selectedSong = song
+        isPlayingRequest = true
+        message = nil
+        defer { isPlayingRequest = false }
+        do {
+            let result = try await manager.callSourceMethod(
+                pluginID: pluginID,
+                sourceID: sourceID,
+                capability: "playback.audio@1",
+                method: "getAudioSource",
+                arguments: [song.raw, "standard"]
+            )
+            guard let dictionary = result as? [String: Any],
+                  let urlString = dictionary["url"] as? String,
+                  let url = URL(string: urlString),
+                  manager.isAllowedResourceURL(pluginID: pluginID, url: urlString) else {
+                throw CodaPluginContainerError.invalidAudioURL
+            }
+            try await audio.playRemoteTrack(from: url, title: song.title)
+            message = "正在播放：\(song.title)"
+            await loadLyrics(for: song)
+        } catch {
+            message = "失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func loadLyrics(for song: CodaMusicSong) async {
+        isLoadingLyrics = true
+        defer { isLoadingLyrics = false }
+        do {
+            let result = try await manager.callSourceMethod(
+                pluginID: pluginID,
+                sourceID: sourceID,
+                capability: "lyrics@1",
+                method: "getLyrics",
+                arguments: [song.raw]
+            )
+            guard let dictionary = result as? [String: Any] else {
+                lyricsText = "暂时没有可显示的歌词。"
+                return
+            }
+            if dictionary["instrumental"] as? Bool == true {
+                lyricsText = "纯音乐 · 暂无歌词"
+                return
+            }
+            var sections: [String] = []
+            if let main = dictionary["main"] as? [String: Any],
+               let text = main["text"] as? String, !text.isEmpty {
+                sections.append(text)
+            }
+            if let lrc = dictionary["lrc"] as? String, !lrc.isEmpty {
+                sections.append(lrc)
+            }
+            if let translation = dictionary["translation"] as? String, !translation.isEmpty {
+                sections.append("翻译\n\(translation)")
+            }
+            lyricsText = sections.isEmpty ? "暂时没有可显示的歌词。" : sections.joined(separator: "\n\n")
+        } catch {
+            lyricsText = "歌词获取失败：\(error.localizedDescription)"
+        }
+    }
+}
+
+private enum CodaPluginContainerError: LocalizedError {
+    case invalidAudioURL
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidAudioURL: return "插件返回的音频地址无效，或该地址不在插件允许的域名范围内。"
+        }
+    }
+}
+
+// MARK: - 将在线音乐接入 VYORA 原生 AudioEngine
+@MainActor
+extension AudioEngineManager {
+    func playRemoteTrack(from remoteURL: URL, title: String) async throws {
+        guard let scheme = remoteURL.scheme?.lowercased(), scheme == "https" else {
+            throw CodaPluginContainerError.invalidAudioURL
+        }
+
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let musicFolder = documents.appendingPathComponent("ImportedMusic", isDirectory: true)
+        try FileManager.default.createDirectory(at: musicFolder, withIntermediateDirectories: true)
+
+        let allowedCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_. ")
+        let safeTitle = title.unicodeScalars.map { allowedCharacters.contains($0) ? String($0) : "_" }.joined()
+        let cleanTitle = safeTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileName = cleanTitle.isEmpty ? "VYORA-Online-Track" : cleanTitle
+        var fileExtension = remoteURL.pathExtension.lowercased()
+        if fileExtension.isEmpty || fileExtension.count > 8 || !fileExtension.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) }) {
+            fileExtension = "mp3"
+        }
+        let destinationURL = musicFolder.appendingPathComponent(fileName).appendingPathExtension(fileExtension)
+
+        var request = URLRequest(url: remoteURL, timeoutInterval: 120)
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+
+        let (temporaryURL, response) = try await URLSession.shared.download(for: request)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw NSError(domain: "VYORAOnlinePlayback", code: http.statusCode,
+                          userInfo: [NSLocalizedDescriptionKey: "音乐服务器返回 HTTP \(http.statusCode)"])
+        }
+
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            try FileManager.default.removeItem(at: destinationURL)
+        }
+        try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+
+        let track = MusicTrack(fileURL: destinationURL, duration: 0)
+        refreshLibrary()
+        try loadTrack(track)
+        play()
     }
 }
