@@ -1,6 +1,8 @@
 import UIKit
 import WebKit
 
+// MARK: - Coda 插件网页会话管理
+
 @MainActor
 final class CodaPluginWebSessionCenter: NSObject {
 
@@ -11,6 +13,8 @@ final class CodaPluginWebSessionCenter: NSObject {
     private override init() {
         super.init()
     }
+
+    // MARK: 打开网页会话
 
     func present(
         url: String,
@@ -23,32 +27,32 @@ final class CodaPluginWebSessionCenter: NSObject {
         guard let targetURL = URL(string: url),
               let scheme = targetURL.scheme?.lowercased(),
               scheme == "https" || scheme == "http" else {
-            completion(["error": "网页地址无效"])
+            completion([
+                "success": false,
+                "error": "无效的网页地址"
+            ])
             return
         }
 
         guard activeController == nil else {
-            completion(["error": "已有网页验证窗口正在显示"])
+            completion([
+                "success": false,
+                "error": "已有网页会话正在运行"
+            ])
             return
         }
 
-        guard let root = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow })?
-            .rootViewController else {
-            completion(["error": "无法找到应用窗口"])
+        guard let rootController = Self.topViewController() else {
+            completion([
+                "success": false,
+                "error": "无法找到当前页面"
+            ])
             return
-        }
-
-        var top = root
-        while let presented = top.presentedViewController {
-            top = presented
         }
 
         let controller = CodaPluginWebSessionViewController(
             url: targetURL,
-            titleText: title,
+            pageTitle: title,
             userAgent: userAgent,
             finishURLPrefix: finishURLPrefix,
             finishButton: finishButton
@@ -57,16 +61,58 @@ final class CodaPluginWebSessionCenter: NSObject {
             completion(result)
         }
 
-        let navigation = UINavigationController(
+        activeController = controller
+
+        let navigationController = UINavigationController(
             rootViewController: controller
         )
-        navigation.modalPresentationStyle = .pageSheet
-        navigation.isModalInPresentation = true
 
-        activeController = controller
-        top.present(navigation, animated: true)
+        navigationController.modalPresentationStyle = .pageSheet
+
+        if let sheet = navigationController.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 24
+        }
+
+        rootController.present(
+            navigationController,
+            animated: true
+        )
+    }
+
+    // MARK: 查找当前控制器
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes
+
+        let windowScene = scenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+
+        let window = windowScene?.windows.first {
+            $0.isKeyWindow
+        }
+
+        var controller = window?.rootViewController
+
+        while let presented = controller?.presentedViewController {
+            controller = presented
+        }
+
+        if let navigation = controller as? UINavigationController {
+            controller = navigation.visibleViewController
+        }
+
+        if let tab = controller as? UITabBarController {
+            controller = tab.selectedViewController
+        }
+
+        return controller
     }
 }
+
+// MARK: - 插件网页控制器
 
 @MainActor
 private final class CodaPluginWebSessionViewController:
@@ -74,19 +120,25 @@ private final class CodaPluginWebSessionViewController:
     WKNavigationDelegate {
 
     private let initialURL: URL
-    private let titleText: String
+    private let pageTitle: String
     private let customUserAgent: String?
     private let finishURLPrefix: String?
-    private let finishButton: String?
+    private let finishButtonTitle: String?
 
-    private var completion: (([String: Any]) -> Void)?
+    private let completion: ([String: Any]) -> Void
+
+    private var hasCompleted = false
 
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
+
+        configuration.websiteDataStore = .default()
+
         let view = WKWebView(
             frame: .zero,
             configuration: configuration
         )
+
         view.navigationDelegate = self
         view.allowsBackForwardNavigationGestures = true
 
@@ -100,18 +152,19 @@ private final class CodaPluginWebSessionViewController:
 
     init(
         url: URL,
-        titleText: String,
+        pageTitle: String,
         userAgent: String?,
         finishURLPrefix: String?,
         finishButton: String?,
         completion: @escaping ([String: Any]) -> Void
     ) {
         self.initialURL = url
-        self.titleText = titleText
+        self.pageTitle = pageTitle
         self.customUserAgent = userAgent
         self.finishURLPrefix = finishURLPrefix
-        self.finishButton = finishButton
+        self.finishButtonTitle = finishButton
         self.completion = completion
+
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -119,12 +172,21 @@ private final class CodaPluginWebSessionViewController:
         fatalError("init(coder:) has not been implemented")
     }
 
+    // MARK: 页面布局
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        title = titleText
+        title = pageTitle.isEmpty ? "网页授权" : pageTitle
+
         view.backgroundColor = .systemBackground
 
+        setupNavigationBar()
+        setupWebView()
+        loadInitialPage()
+    }
+
+    private func setupNavigationBar() {
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             title: "取消",
             style: .plain,
@@ -133,13 +195,18 @@ private final class CodaPluginWebSessionViewController:
         )
 
         navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: finishButton ?? "完成",
-            style: .done,
+            title: finishButtonTitle?.isEmpty == false
+                ? finishButtonTitle
+                : "完成",
+            style: .prominent,
             target: self,
             action: #selector(finishSession)
         )
+    }
 
+    private func setupWebView() {
         view.addSubview(webView)
+
         webView.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
@@ -156,10 +223,13 @@ private final class CodaPluginWebSessionViewController:
                 equalTo: view.bottomAnchor
             )
         ])
+    }
 
+    private func loadInitialPage() {
         var request = URLRequest(
             url: initialURL,
-            timeoutInterval: 60
+            cachePolicy: .useProtocolCachePolicy,
+            timeoutInterval: 30
         )
 
         if let customUserAgent,
@@ -173,48 +243,95 @@ private final class CodaPluginWebSessionViewController:
         webView.load(request)
     }
 
-    @objc private func cancelSession() {
-        finish(["error": "用户取消网页验证"])
-    }
-
-    @objc private func finishSession() {
-        finish([
-            "url": webView.url?.absoluteString
-                ?? initialURL.absoluteString
-        ])
-    }
-
-    private func finish(_ result: [String: Any]) {
-        guard let callback = completion else {
-            return
-        }
-
-        completion = nil
-        webView.stopLoading()
-        callback(result)
-
-        navigationController?.dismiss(animated: true)
-    }
+    // MARK: 网页导航
 
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        guard let prefix = finishURLPrefix,
-              !prefix.isEmpty,
-              let destination = navigationAction.request.url?.absoluteString,
-              destination.hasPrefix(prefix) else {
-            decisionHandler(.allow)
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
             return
         }
 
-        decisionHandler(.cancel)
-        finish(["url": destination])
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            decisionHandler(.cancel)
+            return
+        }
+
+        if let prefix = finishURLPrefix,
+           !prefix.isEmpty,
+           url.absoluteString.hasPrefix(prefix) {
+            decisionHandler(.allow)
+
+            finish(with: [
+                "success": true,
+                "url": url.absoluteString
+            ])
+
+            return
+        }
+
+        decisionHandler(.allow)
     }
 
-    deinit {
+    func webView(
+        _ webView: WKWebView,
+        didFinish navigation: WKNavigation!
+    ) {
+        navigationItem.title = webView.title ?? pageTitle
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFail navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        print("[VYORA Coda Web] 页面加载失败：\(error.localizedDescription)")
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        print("[VYORA Coda Web] 网页连接失败：\(error.localizedDescription)")
+    }
+
+    // MARK: 用户操作
+
+    @objc private func cancelSession() {
+        finish(with: [
+            "success": false,
+            "cancelled": true,
+            "url": webView.url?.absoluteString ?? initialURL.absoluteString
+        ])
+    }
+
+    @objc private func finishSession() {
+        finish(with: [
+            "success": true,
+            "url": webView.url?.absoluteString ?? initialURL.absoluteString,
+            "title": webView.title ?? pageTitle
+        ])
+    }
+
+    // MARK: 结束会话
+
+    private func finish(with result: [String: Any]) {
+        guard !hasCompleted else {
+            return
+        }
+
+        hasCompleted = true
+
         webView.stopLoading()
         webView.navigationDelegate = nil
+
+        dismiss(animated: true) { [completion] in
+            completion(result)
+        }
     }
 }
