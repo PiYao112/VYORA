@@ -1,4 +1,3 @@
-
 import Foundation
 import Combine
 
@@ -54,13 +53,11 @@ final class CodaPluginManager: ObservableObject {
 
             let manifestURL = directory.appendingPathComponent("plugin.json")
 
-            guard
-                let data = try? Data(contentsOf: manifestURL),
-                let manifest = try? JSONDecoder().decode(
+            guard let data = try? Data(contentsOf: manifestURL),
+                  let manifest = try? JSONDecoder().decode(
                     CodaPluginManifest.self,
                     from: data
-                )
-            else {
+                  ) else {
                 continue
             }
 
@@ -69,7 +66,7 @@ final class CodaPluginManager: ObservableObject {
             refreshed.append(
                 CodaPluginInfo(
                     id: manifest.id,
-                    name: manifest.displayName,
+                    name: manifest.name,
                     version: manifest.version,
                     status: oldInfo?.status ?? .installed,
                     errorMessage: oldInfo?.errorMessage,
@@ -105,7 +102,7 @@ final class CodaPluginManager: ObservableObject {
 
             let info = CodaPluginInfo(
                 id: result.manifest.id,
-                name: result.manifest.displayName,
+                name: result.manifest.name,
                 version: result.manifest.version,
                 status: .installed,
                 errorMessage: nil,
@@ -124,9 +121,7 @@ final class CodaPluginManager: ObservableObject {
 
     func loadPlugin(id: String) throws {
 
-        guard let infoIndex = plugins.firstIndex(where: {
-            $0.id == id
-        }) else {
+        guard let infoIndex = plugins.firstIndex(where: { $0.id == id }) else {
             throw CodaPluginManagerError.pluginNotFound
         }
 
@@ -137,14 +132,12 @@ final class CodaPluginManager: ObservableObject {
 
         guard FileManager.default.fileExists(atPath: directory.path) else {
             plugins[infoIndex].status = .failed
-            plugins[infoIndex].errorMessage = "插件安装目录不存在"
             throw CodaPluginManagerError.pluginDirectoryNotFound
         }
 
-        // 使用 Runtime 单例，避免 private init() 访问错误
-        let runtime = CodaPluginRuntime.shared
+        let runtime = CodaPluginRuntime()
 
-        runtime.onLog = { (message: String) in
+        runtime.onLog = { message in
             print("[VYORA Plugin] \(message)")
         }
 
@@ -155,6 +148,11 @@ final class CodaPluginManager: ObservableObject {
 
             plugins[infoIndex].status = .running
             plugins[infoIndex].registeredSources = runtime.registeredSources
+
+            // 插件启动后，在后台恢复此前保存的网页登录凭证。
+            Task { @MainActor [weak runtime] in
+                await runtime?.restoreSavedSessionIfNeeded()
+            }
 
         } catch {
 
@@ -173,7 +171,7 @@ final class CodaPluginManager: ObservableObject {
             do {
                 try loadPlugin(id: plugin.id)
             } catch {
-                print("[VYORA Plugin] 加载失败：\(plugin.name)：\(error.localizedDescription)")
+                print("[VYORA Plugin] 加载失败：\(plugin.name)")
             }
         }
     }
@@ -185,9 +183,7 @@ final class CodaPluginManager: ObservableObject {
         runtimes[id]?.unloadPlugin()
         runtimes.removeValue(forKey: id)
 
-        if let index = plugins.firstIndex(where: {
-            $0.id == id
-        }) {
+        if let index = plugins.firstIndex(where: { $0.id == id }) {
             plugins[index].status = .installed
             plugins[index].registeredSources = []
             plugins[index].errorMessage = nil
@@ -221,6 +217,62 @@ final class CodaPluginManager: ObservableObject {
         runtimes[pluginID]?.registeredSources ?? []
     }
 
+    // MARK: - 调用插件能力
+
+    func callSourceMethod(
+        pluginID: String,
+        sourceID: String? = nil,
+        capability: String,
+        method: String,
+        arguments: [Any] = []
+    ) async throws -> Any {
+        guard let runtime = runtimes[pluginID], runtime.isLoaded else {
+            throw CodaPluginManagerError.pluginNotRunning
+        }
+        let resolvedSourceID = sourceID
+            ?? runtime.registeredSources.first?.id
+            ?? pluginID
+        return try await runtime.callSourceMethod(
+            sourceID: resolvedSourceID,
+            capability: capability,
+            method: method,
+            arguments: arguments
+        )
+    }
+
+    // MARK: - 音乐源网页登录
+
+    func login(pluginID: String, sourceID: String? = nil) async throws -> String {
+        guard let runtime = runtimes[pluginID], runtime.isLoaded else {
+            throw CodaPluginManagerError.pluginNotRunning
+        }
+        let resolvedSourceID = sourceID
+            ?? runtime.registeredSources.first?.id
+            ?? pluginID
+        let result = try await runtime.callSourceMethod(
+            sourceID: resolvedSourceID,
+            capability: "auth@1",
+            method: "webLogin",
+            arguments: []
+        )
+        guard let dictionary = result as? [String: Any],
+              let credentials = dictionary["credentials"] as? [String: Any] else {
+            throw CodaPluginManagerError.invalidLoginResponse
+        }
+        runtime.saveSessionCredentials(credentials)
+        _ = try await runtime.callSourceMethod(
+            sourceID: resolvedSourceID,
+            capability: "auth@1",
+            method: "restoreSession",
+            arguments: [credentials]
+        )
+        return dictionary["nickname"] as? String ?? "登录成功"
+    }
+
+    func isAllowedResourceURL(pluginID: String, url: String) -> Bool {
+        runtimes[pluginID]?.isAllowedResourceURL(url) == true
+    }
+
     // MARK: - 内部方法
 
     private func pluginDirectory(for id: String) -> URL {
@@ -237,9 +289,7 @@ final class CodaPluginManager: ObservableObject {
 
     private func updatePlugin(_ info: CodaPluginInfo) {
 
-        if let index = plugins.firstIndex(where: {
-            $0.id == info.id
-        }) {
+        if let index = plugins.firstIndex(where: { $0.id == info.id }) {
             plugins[index] = info
         } else {
             plugins.append(info)
@@ -253,6 +303,8 @@ enum CodaPluginManagerError: LocalizedError {
 
     case pluginNotFound
     case pluginDirectoryNotFound
+    case pluginNotRunning
+    case invalidLoginResponse
 
     var errorDescription: String? {
 
@@ -263,6 +315,10 @@ enum CodaPluginManagerError: LocalizedError {
 
         case .pluginDirectoryNotFound:
             return "插件安装目录不存在"
+        case .pluginNotRunning:
+            return "音乐源尚未运行，请先启动后重试"
+        case .invalidLoginResponse:
+            return "音乐源没有返回有效的登录凭证"
         }
     }
 }
