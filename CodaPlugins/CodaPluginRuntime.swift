@@ -104,6 +104,7 @@ final class CodaPluginRuntime: NSObject {
     private var pluginDirectory: URL?
     private var storage: UserDefaults?
     private var network: CodaPluginNetwork?
+    private var sourceObjects: [String: JSValue] = [:]
 
     var onLog: ((String) -> Void)?
 
@@ -166,6 +167,7 @@ final class CodaPluginRuntime: NSObject {
         )
 
         registeredSources.removeAll()
+        sourceObjects.removeAll()
 
         try executePlugin(script)
         log("插件加载完成：\(decodedManifest.name)")
@@ -471,32 +473,168 @@ final class CodaPluginRuntime: NSObject {
 
     private func installSourceBridge(_ context: JSContext) {
         let block: @convention(block) (JSValue) -> Void = { [weak self] value in
-            guard let self,
-                  let dictionary = value.toDictionary() as? [String: Any] else {
-                return
-            }
+            guard let self else { return }
 
-            let id = dictionary["id"] as? String ?? UUID().uuidString
-            let name = dictionary["name"] as? String ?? "未命名音乐源"
-            let description = dictionary["description"] as? String ?? ""
+            let rawID = value.forProperty("id")?.toString()
+            let id = (rawID?.isEmpty == false && rawID != "undefined")
+                ? rawID! : UUID().uuidString
+
+            let nameValue = value.forProperty("name")
+            let localizedName = nameValue?.forProperty("zh-Hans")?.toString()
+                ?? nameValue?.forProperty("zh-CN")?.toString()
+                ?? nameValue?.forProperty("zh")?.toString()
+                ?? nameValue?.forProperty("en")?.toString()
+                ?? nameValue?.forProperty("en-US")?.toString()
+            let plainName = nameValue?.toString()
+            let name = [localizedName, plainName]
+                .compactMap { $0 }
+                .first { !$0.isEmpty && $0 != "[object Object]" && $0 != "undefined" }
+                ?? self.manifest?.name
+                ?? "音乐源"
+
+            let descriptionValue = value.forProperty("description")
+            let description = descriptionValue?.forProperty("zh-Hans")?.toString()
+                ?? descriptionValue?.forProperty("zh-CN")?.toString()
+                ?? descriptionValue?.forProperty("en")?.toString()
+                ?? descriptionValue?.toString()
+                ?? ""
 
             let source = CodaRegisteredSource(
                 id: id,
                 name: name,
-                description: description
+                description: description == "[object Object]" ? "" : description
             )
 
-            DispatchQueue.main.async {
-                guard !self.registeredSources.contains(where: { $0.id == id }) else {
-                    return
-                }
+            // 保留原始 JS 对象，里面包含 searchSongs/getAudioSource/getLyrics 等函数。
+            self.sourceObjects[id] = value
 
-                self.registeredSources.append(source)
+            let update = {
+                if let index = self.registeredSources.firstIndex(where: { $0.id == id }) {
+                    self.registeredSources[index] = source
+                } else {
+                    self.registeredSources.append(source)
+                }
                 self.log("注册音乐源：\(name)")
             }
+
+            if Thread.isMainThread { update() }
+            else { DispatchQueue.main.async(execute: update) }
         }
 
         context.setObject(block, forKeyedSubscript: "__codaRegisterSource" as NSString)
+    }
+
+    // MARK: 插件能力调用
+
+    @MainActor
+    func callSourceMethod(
+        sourceID: String,
+        capability: String,
+        method: String,
+        arguments: [Any] = []
+    ) async throws -> Any {
+        guard let context = jsContext,
+              let source = sourceObjects[sourceID] else {
+            throw PluginError.javascriptExecution("音乐源尚未注册，请先重新运行插件")
+        }
+
+        let capabilities = source.forProperty("capabilities")
+        let capabilityObject = capabilities?.forProperty(capability)
+        guard let function = capabilityObject?.forProperty(method),
+              !function.isUndefined,
+              !function.isNull,
+              function.isObject else {
+            throw PluginError.javascriptExecution("插件未提供能力：\(capability).\(method)")
+        }
+
+        context.exception = nil
+        guard let result = function.call(withArguments: arguments) else {
+            if let exception = context.exception {
+                throw PluginError.javascriptExecution(exception.toString())
+            }
+            return NSNull()
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            let resolveBlock: @convention(block) (String) -> Void = { json in
+                guard let data = json.data(using: .utf8) else {
+                    continuation.resume(returning: NSNull())
+                    return
+                }
+                do {
+                    let object = try JSONSerialization.jsonObject(
+                        with: data,
+                        options: [.fragmentsAllowed]
+                    )
+                    continuation.resume(returning: object)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+
+            let rejectBlock: @convention(block) (String) -> Void = { message in
+                continuation.resume(
+                    throwing: PluginError.javascriptExecution(message)
+                )
+            }
+
+            context.setObject(resolveBlock, forKeyedSubscript: "__vyoraPromiseResolve" as NSString)
+            context.setObject(rejectBlock, forKeyedSubscript: "__vyoraPromiseReject" as NSString)
+            context.setObject(result, forKeyedSubscript: "__vyoraPendingPromiseResult" as NSString)
+
+            let bridge = context.evaluateScript("""
+            (function(value) {
+                function resolve(result) {
+                    var json;
+                    try { json = JSON.stringify(result === undefined ? null : result); }
+                    catch (error) { __vyoraPromiseReject(String(error)); return; }
+                    __vyoraPromiseResolve(json === undefined ? "null" : json);
+                }
+                function reject(error) {
+                    __vyoraPromiseReject(String(error && error.message ? error.message : error));
+                }
+                if (value && typeof value.then === "function") value.then(resolve, reject);
+                else resolve(value);
+            })(__vyoraPendingPromiseResult);
+            """)
+
+            if let exception = context.exception {
+                continuation.resume(throwing: PluginError.javascriptExecution(exception.toString()))
+            } else if bridge == nil {
+                continuation.resume(throwing: PluginError.javascriptExecution("无法连接插件返回结果"))
+            }
+        }
+    }
+
+    func saveSessionCredentials(_ credentials: [String: Any]) {
+        storage?.set(credentials, forKey: "VYORA.auth.credentials")
+    }
+
+    @MainActor
+    func restoreSavedSessionIfNeeded() async {
+        guard let credentials = storage?.dictionary(forKey: "VYORA.auth.credentials"),
+              let sourceID = registeredSources.first?.id else { return }
+        do {
+            _ = try await callSourceMethod(
+                sourceID: sourceID,
+                capability: "auth@1",
+                method: "restoreSession",
+                arguments: [credentials]
+            )
+            log("已恢复音乐源登录状态")
+        } catch {
+            log("恢复登录状态失败：\(error.localizedDescription)")
+        }
+    }
+
+    func isAllowedResourceURL(_ urlString: String) -> Bool {
+        guard let url = URL(string: urlString),
+              url.scheme?.lowercased() == "https",
+              let host = url.host else { return false }
+        return CodaPluginNetwork.isHostAllowed(
+            host,
+            allowedHosts: manifest?.hosts ?? []
+        )
     }
 
     // MARK: 存储接口
@@ -1343,6 +1481,7 @@ final class CodaPluginRuntime: NSObject {
         manifest = nil
         pluginDirectory = nil
         registeredSources.removeAll()
+        sourceObjects.removeAll()
         log("插件已卸载")
     }
 
