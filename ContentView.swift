@@ -48,13 +48,13 @@ private struct VYORAGitHubRelease: Decodable {
 struct ContentView: View {
     @EnvironmentObject private var audio: AudioEngineManager
 
-    @StateObject private var musicSourceManager = MusicSourceManager()
     @State private var showingOnlineMusic = false
 
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
     @AppStorage("VYORA.backgroundOpacity") private var backgroundOpacity = 0.42
     @AppStorage("VYORA.backgroundBlur") private var backgroundBlur = 8.0
     @AppStorage("VYORA.theme") private var themeName = "紫夜"
+    @AppStorage("VYORA.forceDarkMode") private var forceDarkMode = false
     @AppStorage("VYORA.glassStrength") private var glassStrength = 0.78
     @AppStorage("VYORA.visualizerStyle") private var savedVisualizerStyle = VisualizerStyle.spectrum.rawValue
 
@@ -143,9 +143,7 @@ struct ContentView: View {
             aboutView
         }
         .sheet(isPresented: $showingOnlineMusic) {
-            OnlineMusicView()
-                .environmentObject(musicSourceManager)
-                .preferredColorScheme(.dark)
+            CodaPluginHostView()
         }
         .alert("VYORA", isPresented: $showingMessage) {
             Button("好的", role: .cancel) { }
@@ -174,7 +172,7 @@ struct ContentView: View {
             visualizerStyle = VisualizerStyle(rawValue: savedVisualizerStyle) ?? .spectrum
         }
         .onChange(of: backgroundPath) { _ in loadBackgroundImage() }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(forceDarkMode ? .dark : nil)
     }
 
     // MARK: - 播放主页
@@ -881,6 +879,20 @@ struct ContentView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
+                    settingsSection("外观与深色模式", icon: "moon.stars.fill") {
+                        Toggle(isOn: $forceDarkMode) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("深色模式")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text(forceDarkMode ? "已开启：VYORA 始终使用深色外观" : "已关闭：跟随 iPhone 系统外观自动切换")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.58))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .tint(vyoraAccent)
+                    }
+
                     settingsSection("音乐管理", icon: "music.note.house.fill") {
                         actionButton(
                             title: "导入音乐",
@@ -1011,6 +1023,7 @@ struct ContentView: View {
 
                     Button("恢复默认外观") {
                         themeName = "紫夜"
+                        forceDarkMode = false
                         backgroundOpacity = 0.42
                         backgroundBlur = 8
                         glassStrength = 0.78
@@ -1388,7 +1401,6 @@ struct VisualizerFullScreenView: View {
             .padding(.top, 20)
         }
         .onAppear { style = VisualizerStyle(rawValue: savedStyle) ?? .spectrum }
-        .preferredColorScheme(.dark)
     }
 }
 
