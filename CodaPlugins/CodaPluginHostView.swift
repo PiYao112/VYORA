@@ -13,6 +13,7 @@ struct CodaPluginHostView: View {
     @State private var isInstalling = false
     @State private var selectedPluginID: String?
     @State private var showPluginContainer = false
+    @AppStorage("VYORA.lastUsedMusicSourceID") private var lastUsedMusicSourceID = ""
 
     var body: some View {
         NavigationStack {
@@ -22,7 +23,7 @@ struct CodaPluginHostView: View {
                 informationSection
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("音乐源管理")
+            .navigationTitle("音乐源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -63,7 +64,10 @@ struct CodaPluginHostView: View {
             } message: {
                 Text(alertMessage ?? "操作完成")
             }
-            .onAppear { manager.refreshInstalledPlugins() }
+            .onAppear {
+                manager.refreshInstalledPlugins()
+                restoreLastUsedSource()
+            }
         }
     }
 
@@ -202,7 +206,29 @@ struct CodaPluginHostView: View {
         }
     }
 
+    /// 再次打开“音乐源”时，自动恢复上次使用的平台。
+    private func restoreLastUsedSource() {
+        guard !lastUsedMusicSourceID.isEmpty else { return }
+        guard let plugin = manager.plugin(id: lastUsedMusicSourceID) else {
+            // 上次使用的音乐源已被卸载，回到音乐源列表。
+            lastUsedMusicSourceID = ""
+            return
+        }
+
+        do {
+            if !manager.isPluginRunning(id: plugin.id) {
+                try manager.loadPlugin(id: plugin.id)
+            }
+            openContainer(for: plugin)
+        } catch {
+            alertMessage = "无法恢复上次使用的音乐源：\(error.localizedDescription)"
+            showingAlert = true
+        }
+    }
+
     private func openContainer(for plugin: CodaPluginInfo) {
+        // 只在用户实际打开平台时更新记录。
+        lastUsedMusicSourceID = plugin.id
         selectedPluginID = plugin.id
         showPluginContainer = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
@@ -241,6 +267,9 @@ struct CodaPluginHostView: View {
         guard let plugin = pluginPendingDeletion else { return }
         do {
             try manager.removePlugin(id: plugin.id)
+            if lastUsedMusicSourceID == plugin.id {
+                lastUsedMusicSourceID = ""
+            }
             alertMessage = "已卸载：\(plugin.name)"
         } catch {
             alertMessage = "卸载失败：\(error.localizedDescription)"
@@ -327,7 +356,7 @@ struct CodaPluginContainerView: View {
                 ContentUnavailableView("找不到音乐源", systemImage: "music.note", description: Text("请返回管理页面刷新列表。"))
             }
         }
-        .navigationTitle("音乐源容器")
+        .navigationTitle("音乐源工作台")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
