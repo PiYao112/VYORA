@@ -1,24 +1,59 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// VYORA 音乐源管理与插件运行入口
+// MARK: - 在线音乐源目录模型
+private struct VYORAMusicSourceCatalog: Decodable {
+    let name: String?
+    let plugins: [VYORAMusicSourcePackage]
+}
+
+private struct VYORAMusicSourcePackage: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let version: String
+    let description: String?
+    let author: String?
+    let url: String
+    let sha256: String?
+}
+
+/// VYORA 音乐源管理：在线市场、网址添加、本地导入和插件运行入口。
 @MainActor
 struct CodaPluginHostView: View {
     @StateObject private var manager = CodaPluginManager.shared
+
     @State private var showingImporter = false
     @State private var showingDeleteConfirmation = false
     @State private var pluginPendingDeletion: CodaPluginInfo?
     @State private var alertMessage: String?
     @State private var showingAlert = false
     @State private var isInstalling = false
+    @State private var isLoadingCatalog = false
     @State private var selectedPluginID: String?
     @State private var showPluginContainer = false
+    @State private var catalogPlugins: [VYORAMusicSourcePackage] = []
+    @State private var catalogSearchText = ""
+    @State private var customURLInput = ""
+
     @AppStorage("VYORA.lastUsedMusicSourceID") private var lastUsedMusicSourceID = ""
+    @AppStorage("VYORA.musicSourceCatalogURL") private var savedCatalogURL = "https://raw.githubusercontent.com/meizijiu-18/coda-plugins/main/index.json"
+
+    private var filteredCatalogPlugins: [VYORAMusicSourcePackage] {
+        let keyword = catalogSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return catalogPlugins }
+        return catalogPlugins.filter {
+            $0.name.localizedCaseInsensitiveContains(keyword)
+                || $0.id.localizedCaseInsensitiveContains(keyword)
+                || ($0.description ?? "").localizedCaseInsensitiveContains(keyword)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                installSection
+                onlineCatalogSection
+                addByURLSection
+                localInstallSection
                 installedPluginsSection
                 informationSection
             }
@@ -27,13 +62,12 @@ struct CodaPluginHostView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        manager.refreshInstalledPlugins()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
+                    Button { refreshCatalog() } label: {
+                        if isLoadingCatalog { ProgressView() }
+                        else { Image(systemName: "arrow.clockwise") }
                     }
-                    .disabled(manager.isBusy || isInstalling)
-                    .accessibilityLabel("刷新音乐源")
+                    .disabled(isLoadingCatalog || isInstalling || manager.isBusy)
+                    .accessibilityLabel("刷新在线音乐源")
                 }
             }
             .navigationDestination(isPresented: $showPluginContainer) {
@@ -50,68 +84,174 @@ struct CodaPluginHostView: View {
                 onCompletion: handleImport
             )
             .confirmationDialog(
-                "确定卸载这个插件？",
+                "确定卸载这个音乐源？",
                 isPresented: $showingDeleteConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("卸载插件", role: .destructive) { deletePendingPlugin() }
+                Button("卸载音乐源", role: .destructive) { deletePendingPlugin() }
                 Button("取消", role: .cancel) { pluginPendingDeletion = nil }
             } message: {
-                Text("卸载后需要重新导入插件包才能使用。")
+                Text("卸载后需要重新从在线市场、网址或文件导入。")
             }
-            .alert("音乐源管理", isPresented: $showingAlert) {
+            .alert("音乐源", isPresented: $showingAlert) {
                 Button("好", role: .cancel) { }
             } message: {
                 Text(alertMessage ?? "操作完成")
             }
-            .onAppear {
+            .task {
                 manager.refreshInstalledPlugins()
+                customURLInput = savedCatalogURL
+                refreshCatalog()
                 restoreLastUsedSource()
             }
         }
     }
 
-    private var installSection: some View {
+    // MARK: 在线市场
+    private var onlineCatalogSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                Image(systemName: "globe.americas.fill")
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("在线音乐源市场").font(.headline)
+                    Text(isLoadingCatalog ? "正在获取最新插件目录…" : "从音乐源仓库浏览并安装平台")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isLoadingCatalog { ProgressView() }
+                else { Text("\(catalogPlugins.count) 个").font(.caption).foregroundStyle(.secondary) }
+            }
+            TextField("搜索音乐平台", text: $catalogSearchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            if catalogPlugins.isEmpty && !isLoadingCatalog {
+                ContentUnavailableView(
+                    "暂时没有在线目录",
+                    systemImage: "wifi.slash",
+                    description: Text("检查网络，或在下方输入音乐源目录网址后重新载入。")
+                )
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(filteredCatalogPlugins) { item in
+                    catalogPluginRow(item)
+                }
+            }
+        } header: {
+            Text("在线获取")
+        } footer: {
+            Text("安装前会下载插件包，并在插件包内校验清单；若目录提供 SHA-256，也会进行完整性校验。")
+        }
+    }
+
+    private func catalogPluginRow(_ item: VYORAMusicSourcePackage) -> some View {
+        let installed = manager.plugins.contains { $0.id == item.id }
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "music.note.list")
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: 34, height: 34)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(item.name).font(.headline)
+                    Text(item.version)
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                if let description = item.description, !description.isEmpty {
+                    Text(description)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+                if let author = item.author {
+                    Text("作者：\(author)")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+            Spacer(minLength: 4)
+            if installed {
+                Label("已安装", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.medium)).foregroundStyle(.green)
+            } else {
+                Button {
+                    installFromCatalog(item)
+                } label: {
+                    if isInstalling { ProgressView() }
+                    else { Text("安装") }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(isInstalling || manager.isBusy)
+            }
+        }
+        .padding(.vertical, 5)
+    }
+
+    // MARK: 网址添加
+    private var addByURLSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("粘贴音乐源目录 index.json，或单个 .codaplugin 插件包网址。")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("https://…/index.json 或 .codaplugin", text: $customURLInput)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button {
+                    loadCustomURL()
+                } label: {
+                    Label("载入网址 / 添加音乐源", systemImage: "link.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(customURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoadingCatalog || isInstalling)
+            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("通过网址添加")
+        }
+    }
+
+    // MARK: 本地导入
+    private var localInstallSection: some View {
         Section {
             Button { showingImporter = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "plus.app.fill")
-                        .font(.system(size: 25))
-                        .foregroundStyle(.tint)
+                        .font(.system(size: 24)).foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("安装音乐插件").font(.headline).foregroundStyle(.primary)
-                        Text("选择 .codaplugin 文件进行安装")
+                        Text("从文件导入音乐源").font(.headline).foregroundStyle(.primary)
+                        Text("选择已下载的 .codaplugin 文件")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if isInstalling || manager.isBusy { ProgressView() }
-                    else { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary) }
+                    else { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(isInstalling || manager.isBusy)
         } header: {
-            Text("添加音乐源")
-        } footer: {
-            Text("从“文件”中选择已下载的 .codaplugin 插件包。安装后会显示在下方。")
+            Text("本地安装")
         }
     }
 
+    // MARK: 已安装
     private var installedPluginsSection: some View {
         Section {
             if manager.plugins.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: 9) {
                     Image(systemName: "puzzlepiece.extension")
-                        .font(.system(size: 34)).foregroundStyle(.secondary)
-                    Text("还没有安装音乐插件").font(.headline)
-                    Text("点击上方安装音乐插件，导入 QQ 音乐等音源。")
+                        .font(.system(size: 32)).foregroundStyle(.secondary)
+                    Text("还没有安装音乐源").font(.headline)
+                    Text("可以从在线市场、网址或文件添加。")
                         .font(.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity).padding(.vertical, 20)
                 .listRowBackground(Color.clear)
             } else {
                 ForEach(manager.plugins) { plugin in pluginRow(plugin) }
@@ -126,12 +266,12 @@ struct CodaPluginHostView: View {
     }
 
     private func pluginRow(_ plugin: CodaPluginInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "music.note.list")
-                    .font(.system(size: 23)).foregroundStyle(.tint)
-                    .frame(width: 38, height: 38)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 11) {
+                Image(systemName: "waveform")
+                    .font(.title2).foregroundStyle(.tint)
+                    .frame(width: 36, height: 36)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(plugin.name).font(.headline)
                     Text("版本 \(plugin.version) · \(plugin.id)")
@@ -141,7 +281,7 @@ struct CodaPluginHostView: View {
                         Text(plugin.status.rawValue).font(.caption).foregroundStyle(statusColor(plugin.status))
                     }
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 3)
                 Menu {
                     if manager.isPluginRunning(id: plugin.id) {
                         Button { manager.unloadPlugin(id: plugin.id) } label: {
@@ -160,14 +300,12 @@ struct CodaPluginHostView: View {
                     Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(.secondary)
                 }
             }
-
             if let error = plugin.errorMessage, !error.isEmpty {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
-
             if manager.isPluginRunning(id: plugin.id) {
                 Button { openContainer(for: plugin) } label: {
-                    Label("打开音乐源容器", systemImage: "rectangle.inset.filled.and.person.filled")
+                    Label("打开音乐源工作台", systemImage: "rectangle.inset.filled.and.person.filled")
                         .font(.subheadline.weight(.semibold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -179,21 +317,134 @@ struct CodaPluginHostView: View {
                 .buttonStyle(.bordered)
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
     }
 
     private var informationSection: some View {
         Section {
-            Label("插件安装与管理", systemImage: "shippingbox")
-            Label("运行后自动进入容器页面", systemImage: "rectangle.portrait.and.arrow.forward")
-            Label("支持停止和卸载", systemImage: "playpause")
+            Label("在线市场、网址和本地文件均可添加", systemImage: "arrow.down.circle")
+            Label("插件由 JavaScriptCore 执行", systemImage: "curlybraces")
+            Label("网页授权由内置网页会话承载", systemImage: "safari")
+            Label("运行后进入 VYORA 原生音乐源工作台", systemImage: "app")
         } header: {
-            Text("管理功能")
+            Text("运行方式")
         } footer: {
-            Text("容器页面负责承载插件功能。插件的搜索、登录、歌词和播放能力仍取决于插件接口与 VYORA 播放器的实际连接。")
+            Text("插件的搜索、歌曲列表、歌词和音频播放，需要插件 API 与 VYORA 播放器接口完成对应连接。")
         }
     }
 
+    // MARK: 目录与网址操作
+    private func refreshCatalog() {
+        let urlString = savedCatalogURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !urlString.isEmpty else { return }
+        loadCatalog(urlString: urlString, persistURL: false)
+    }
+
+    private func loadCustomURL() {
+        let value = customURLInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: value),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              url.host != nil else {
+            alertMessage = "网址格式不正确，请输入 http 或 https 开头的有效网址。"
+            showingAlert = true
+            return
+        }
+
+        if url.path.lowercased().hasSuffix(".codaplugin") {
+            installDirectPackage(from: value)
+        } else {
+            loadCatalog(urlString: value, persistURL: true)
+        }
+    }
+
+    private func loadCatalog(urlString: String, persistURL: Bool) {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host != nil else {
+            alertMessage = "音乐源目录网址无效。"
+            showingAlert = true
+            return
+        }
+
+        isLoadingCatalog = true
+        Task {
+            defer { isLoadingCatalog = false }
+            do {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 25
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse,
+                   !(200...299).contains(http.statusCode) {
+                    throw MusicSourceWebError.httpStatus(http.statusCode)
+                }
+                let catalog = try JSONDecoder().decode(VYORAMusicSourceCatalog.self, from: data)
+                catalogPlugins = catalog.plugins
+                if persistURL {
+                    savedCatalogURL = urlString
+                }
+                if catalog.plugins.isEmpty {
+                    alertMessage = "目录已读取，但里面没有可用插件。"
+                    showingAlert = true
+                }
+            } catch {
+                alertMessage = "读取音乐源目录失败：\(error.localizedDescription)"
+                showingAlert = true
+            }
+        }
+    }
+
+    private func installFromCatalog(_ item: VYORAMusicSourcePackage) {
+        installPackage(urlString: item.url, expectedSHA256: item.sha256, displayName: item.name)
+    }
+
+    private func installDirectPackage(from urlString: String) {
+        installPackage(urlString: urlString, expectedSHA256: nil, displayName: URL(string: urlString)?.deletingPathExtension().lastPathComponent ?? "音乐源")
+    }
+
+    private func installPackage(urlString: String, expectedSHA256: String?, displayName: String) {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host != nil else {
+            alertMessage = "插件下载网址无效。"
+            showingAlert = true
+            return
+        }
+
+        isInstalling = true
+        Task {
+            let temporaryURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("VYORA-\(UUID().uuidString).codaplugin")
+            defer {
+                isInstalling = false
+                try? FileManager.default.removeItem(at: temporaryURL)
+            }
+            do {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 60
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse,
+                   !(200...299).contains(http.statusCode) {
+                    throw MusicSourceWebError.httpStatus(http.statusCode)
+                }
+                guard data.count >= 4,
+                      data.prefix(2) == Data([0x50, 0x4B]) else {
+                    throw MusicSourceWebError.invalidPackage
+                }
+                try data.write(to: temporaryURL, options: .atomic)
+                try await manager.installPlugin(from: temporaryURL, expectedSHA256: expectedSHA256)
+                manager.refreshInstalledPlugins()
+                alertMessage = "音乐源安装成功：\(displayName)"
+                showingAlert = true
+            } catch {
+                alertMessage = "安装失败：\(error.localizedDescription)"
+                showingAlert = true
+            }
+        }
+    }
+
+    // MARK: 插件运行
     private func runPlugin(_ plugin: CodaPluginInfo) {
         do {
             if !manager.isPluginRunning(id: plugin.id) {
@@ -206,15 +457,12 @@ struct CodaPluginHostView: View {
         }
     }
 
-    /// 再次打开“音乐源”时，自动恢复上次使用的平台。
     private func restoreLastUsedSource() {
         guard !lastUsedMusicSourceID.isEmpty else { return }
         guard let plugin = manager.plugin(id: lastUsedMusicSourceID) else {
-            // 上次使用的音乐源已被卸载，回到音乐源列表。
             lastUsedMusicSourceID = ""
             return
         }
-
         do {
             if !manager.isPluginRunning(id: plugin.id) {
                 try manager.loadPlugin(id: plugin.id)
@@ -227,7 +475,6 @@ struct CodaPluginHostView: View {
     }
 
     private func openContainer(for plugin: CodaPluginInfo) {
-        // 只在用户实际打开平台时更新记录。
         lastUsedMusicSourceID = plugin.id
         selectedPluginID = plugin.id
         showPluginContainer = false
@@ -250,7 +497,7 @@ struct CodaPluginHostView: View {
                 do {
                     try await manager.installPlugin(from: url)
                     manager.refreshInstalledPlugins()
-                    alertMessage = "插件安装成功：\(url.deletingPathExtension().lastPathComponent)"
+                    alertMessage = "音乐源安装成功：\(url.deletingPathExtension().lastPathComponent)"
                     showingAlert = true
                 } catch {
                     alertMessage = "安装失败：\(error.localizedDescription)"
@@ -267,9 +514,7 @@ struct CodaPluginHostView: View {
         guard let plugin = pluginPendingDeletion else { return }
         do {
             try manager.removePlugin(id: plugin.id)
-            if lastUsedMusicSourceID == plugin.id {
-                lastUsedMusicSourceID = ""
-            }
+            if lastUsedMusicSourceID == plugin.id { lastUsedMusicSourceID = "" }
             alertMessage = "已卸载：\(plugin.name)"
         } catch {
             alertMessage = "卸载失败：\(error.localizedDescription)"
@@ -288,7 +533,19 @@ struct CodaPluginHostView: View {
     }
 }
 
-// MARK: - 插件运行容器
+private enum MusicSourceWebError: LocalizedError {
+    case httpStatus(Int)
+    case invalidPackage
+
+    var errorDescription: String? {
+        switch self {
+        case .httpStatus(let code): return "服务器返回 HTTP \(code)"
+        case .invalidPackage: return "下载内容不是有效的 ZIP 插件包（.codaplugin）。"
+        }
+    }
+}
+
+// MARK: - 原生插件运行工作台
 @MainActor
 struct CodaPluginContainerView: View {
     let pluginID: String
@@ -311,22 +568,29 @@ struct CodaPluginContainerView: View {
                         }
                         .padding(.vertical, 8)
                     }
-                    Section("音乐源功能") {
+                    Section("音乐源运行状态") {
                         if manager.isPluginRunning(id: pluginID) {
-                            Label("插件已加载，运行容器已连接", systemImage: "checkmark.circle.fill")
+                            Label("JavaScriptCore 插件运行中", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         } else {
-                            Label("插件当前已停止", systemImage: "pause.circle")
+                            Label("插件已停止", systemImage: "pause.circle")
                                 .foregroundStyle(.secondary)
                         }
+                        Text("插件的网页登录/授权通过 Coda 的内置网页会话打开，不会跳出 VYORA。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("插件已注册的音乐源") {
                         let sources = manager.registeredSources(for: pluginID)
                         if sources.isEmpty {
-                            Text("插件尚未向 VYORA 注册可显示的音乐源功能。")
+                            Text("插件尚未注册可展示的音乐源信息。")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else {
-                            ForEach(Array(sources.indices), id: \.self) { index in
+                            ForEach(sources) { source in
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(String(describing: sources[index])).font(.body)
+                                    Text(source.name).font(.headline)
+                                    if !source.description.isEmpty {
+                                        Text(source.description).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 .padding(.vertical, 3)
                             }
@@ -334,6 +598,10 @@ struct CodaPluginContainerView: View {
                     }
                     if let error = plugin.errorMessage, !error.isEmpty {
                         Section("错误信息") { Text(error).foregroundStyle(.red) }
+                    }
+                    Section("播放器连接") {
+                        Label("原生搜索、歌曲列表、歌词与音频播放接口待接通", systemImage: "point.3.connected.trianglepath.dotted")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Section {
                         if manager.isPluginRunning(id: pluginID) {
@@ -347,10 +615,6 @@ struct CodaPluginContainerView: View {
                             } label: { Label("重新运行", systemImage: "play.circle.fill") }
                         }
                     }
-                    Section {
-                        Text("此页面是插件运行容器。它已经接通插件管理器；搜索、登录、歌曲列表、歌词和实际音频播放还需要对应 JavaScript API 与播放器接口完成对接。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } header: { Text("说明") }
                 }
             } else {
                 ContentUnavailableView("找不到音乐源", systemImage: "music.note", description: Text("请返回管理页面刷新列表。"))
