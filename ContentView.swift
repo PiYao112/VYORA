@@ -50,7 +50,6 @@ struct ContentView: View {
 
     @StateObject private var musicSourceManager = MusicSourceManager()
     @State private var showingOnlineMusic = false
-    @State private var showingPluginManager = false
 
     @AppStorage("VYORA.backgroundPath") private var backgroundPath = ""
     @AppStorage("VYORA.backgroundOpacity") private var backgroundOpacity = 0.42
@@ -148,12 +147,6 @@ struct ContentView: View {
                 .environmentObject(musicSourceManager)
                 .preferredColorScheme(.dark)
         }
-        .sheet(isPresented: $showingPluginManager) {
-            NavigationStack {
-                CodaPluginHostView()
-            }
-            .preferredColorScheme(.dark)
-        }
         .alert("VYORA", isPresented: $showingMessage) {
             Button("好的", role: .cancel) { }
         } message: {
@@ -193,7 +186,6 @@ struct ContentView: View {
                     playerHeader
                     nowPlayingCard(availableHeight: proxy.size.height)
                     playbackControls
-                    quickActionsPanel
                     volumeCard
                     compactVisualizerCard
                 }
@@ -234,40 +226,6 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
         }
-    }
-
-    private var quickActionsPanel: some View {
-        HStack(spacing: 10) {
-            quickAction(title: "导入音乐", subtitle: "本地文件", icon: "plus", tint: .purple) {
-                showingImporter = true
-            }
-            quickAction(title: "音乐源", subtitle: "QQ 音乐与插件", icon: "puzzlepiece.extension", tint: .cyan) {
-                showingPluginManager = true
-            }
-            quickAction(title: "我的曲库", subtitle: "全部歌曲", icon: "music.note.list", tint: .pink) {
-                selectedTab = .library
-            }
-        }
-    }
-
-    private func quickAction(title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(tint)
-                    .frame(width: 34, height: 34)
-                    .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 11))
-                Text(title).font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                Text(subtitle).font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.48))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 19).stroke(.white.opacity(0.15), lineWidth: 1) }
-        }
-        .buttonStyle(.plain)
-        .disabled(isImporting && title == "导入音乐")
     }
 
     private func actionButton(
@@ -923,6 +881,33 @@ struct ContentView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 22) {
+                    settingsSection("音乐管理", icon: "music.note.house.fill") {
+                        actionButton(
+                            title: "导入音乐",
+                            icon: "plus.circle.fill",
+                            tint: .purple
+                        ) {
+                            showingImporter = true
+                        }
+                        .disabled(isImporting)
+
+                        actionButton(
+                            title: "音乐源",
+                            icon: "globe.americas.fill",
+                            tint: .cyan
+                        ) {
+                            showingOnlineMusic = true
+                        }
+
+                        actionButton(
+                            title: "我的曲目",
+                            icon: "music.note.list",
+                            tint: .pink
+                        ) {
+                            selectedTab = .library
+                        }
+                    }
+
                     settingsSection("播放模式", icon: "repeat") {
                         Picker("播放模式", selection: $audio.playbackMode) {
                             ForEach(PlaybackMode.allCases) { mode in
@@ -997,12 +982,12 @@ struct ContentView: View {
                             .foregroundStyle(.white.opacity(0.55))
                     }
 
-                    settingsSection("插件与音源", icon: "square.stack.3d.up") {
+                    settingsSection("音乐插件管理", icon: "square.stack.3d.up") {
                         NavigationLink {
                             CodaPluginHostView()
                         } label: {
                             HStack {
-                                Label("管理音乐插件", systemImage: "puzzlepiece.extension")
+                                Label("管理音乐源插件", systemImage: "puzzlepiece.extension")
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .foregroundStyle(.secondary)
