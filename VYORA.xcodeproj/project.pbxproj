@@ -1,3 +1,4 @@
+
  // !$*UTF8*$!
 {
 	archiveVersion = 1;
@@ -19,6 +20,7 @@
 		A00000000000000000000011 = {isa = PBXBuildFile; fileRef = B00000000000000000000012; };
 		A00000000000000000000012 = {isa = PBXBuildFile; productRef = J00000000000000000000001; };
 		A00000000000000000000013 = {isa = PBXBuildFile; fileRef = B00000000000000000000013; };
+		A00000000000000000000014 = {isa = PBXBuildFile; fileRef = B00000000000000000000014; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +37,7 @@
 		B00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginManager.swift; path = CodaPlugins/CodaPluginManager.swift; sourceTree = "<group>"; };
 		B00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginHostView.swift; path = CodaPlugins/CodaPluginHostView.swift; sourceTree = "<group>"; };
 		B00000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginNetwork.swift; path = CodaPlugins/CodaPluginNetwork.swift; sourceTree = "<group>"; };
+		B00000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CodaPluginWebSessionCenter.swift; path = CodaPlugins/CodaPluginWebSessionCenter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +64,7 @@
 				B00000000000000000000011,
 				B00000000000000000000012,
 				B00000000000000000000013,
+				B00000000000000000000014,
 				B00000000000000000000005,
 				D00000000000000000000002,
 			);
@@ -109,11 +113,10 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (en, Base,);
 			mainGroup = D00000000000000000000001;
-			productRefGroup = D00000000000000000000002;
+			packageReferences = (I00000000000000000000001,);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (E00000000000000000000001,);
-			packageReferences = (I00000000000000000000001,);
 		};
 /* End PBXProject section */
 
@@ -142,6 +145,7 @@
 				A00000000000000000000010,
 				A00000000000000000000011,
 				A00000000000000000000013,
+				A00000000000000000000014,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
