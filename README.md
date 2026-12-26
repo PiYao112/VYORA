@@ -1,6 +1,6 @@
 # Avee Player iOS — Starter Project
 
-这是根据用户提供的 Avee Player Android APK（1.2.227）进行功能分析后，独立编写的 iOS 原生重实现起步工程。它不包含、也不复制 Android APK 的源代码或受版权保护的素材。
+这个就是是根据用户提供的 Avee Player Android APK（1.2.227）进行功能分析后，独立编写的 iOS 原生重实现起步工程。它不包含、也不复制 Android APK 的源代码或受版权保护的素材。
 
 ## 当前 APK 静态检查发现
 
