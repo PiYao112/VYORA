@@ -1,7 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-
 // MARK: - 在线音乐源目录模型
 private struct VYORAMusicSourceCatalog: Decodable {
     let name: String?
